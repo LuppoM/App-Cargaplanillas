@@ -66,11 +66,11 @@ def obtener_relevamiento_por_id(relevamiento_id: int):
             return registro
 
 def obtener_ultimo_relevamiento():
-    """Devuelve el detalle del último relevamiento registrado para precargar uno nuevo."""
+    """Devuelve el último relevamiento completo (código, descripción y mediciones) para precargar uno nuevo."""
     with obtener_conexion() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("""
-                SELECT id, fecha_hora, supervisor, operario
+                SELECT id
                 FROM relevamientos_tanques
                 ORDER BY fecha_hora DESC, id DESC
                 LIMIT 1;
@@ -83,7 +83,10 @@ def obtener_ultimo_relevamiento():
                 SELECT 
                     tanque,
                     COALESCE(TRIM(codigo), '') AS codigo,
-                    COALESCE(TRIM(descripcion), '') AS descripcion
+                    COALESCE(TRIM(descripcion), '') AS descripcion,
+                    valor_medido,
+                    nro_conca,
+                    kg_manual
                 FROM relevamientos_tanques_detalle
                 WHERE relevamiento_id = %s
                 ORDER BY id ASC;

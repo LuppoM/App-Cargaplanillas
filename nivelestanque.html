@@ -534,13 +534,11 @@
                 const resUlt = await fetch(`/api/ntanque/${relevamientosGlobales[0].id}`);
                 if (resUlt.ok) {
                     const jsonUlt = await resUlt.json();
-                    detallesBase = (jsonUlt.datos?.detalles || []).map(d => ({
-                        tanque: d.tanque,
-                        codigo: d.codigo || '',
-                        descripcion: d.descripcion || ''
-                    }));
+                    detallesBase = jsonUlt.datos?.detalles || [];
                 }
-            } catch (_) {}
+            } catch (err) {
+                console.error("Error al precargar datos del último relevamiento:", err);
+            }
         }
 
         construirFilasModal(detallesBase);
