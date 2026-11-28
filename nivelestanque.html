@@ -225,40 +225,23 @@
         }
     }
     async function abrirNuevoRelevamiento() {
-    // 1. Limpiar campos del formulario (fecha actual, supervisor, operario, inputs de medición)
-    limpiarFormularioRelevamiento();
+    idRelevamientoActual = null; // Importante: null para que al guardar haga INSERT y no UPDATE
+    document.getElementById('modalTitulo').innerText = 'Nuevo Relevamiento de Tanques';
 
+    // 1. Cabecera como carga nueva (fecha/hora actual, supervisor y operario vacíos)
+    setFechaHoraActual();
+    document.getElementById('inputSupervisor').value = '';
+    document.getElementById('inputOperario').value = '';
+
+    // 2. Traer los valores de los tanques del último relevamiento (igual que en Modificar)
     try {
-        const res = await fetch('/api/ntanque/ultimo');
+        const res = await fetch('/api/tanques/ultimo');
         const json = await res.json();
+        const detalles = (json.data && json.data.detalles) || json.detalles || [];
 
-        if (json.status === 'ok' && json.data && Array.isArray(json.data.detalles)) {
-            // Indexar por nombre de tanque normalizado
-            const mapaPrevio = {};
-            json.data.detalles.forEach(d => {
-                const key = String(d.tanque || '').trim().toLowerCase();
-                if (key) {
-                    mapaPrevio[key] = {
-                        codigo: d.codigo || '',
-                        descripcion: d.descripcion || ''
-                    };
-                }
-            });
-
-            // Recorrer las filas de la tabla en pantalla y precargar código y descripción
-            document.querySelectorAll('#tablaTanques tbody tr').forEach(tr => {
-                const nombreTk = (tr.dataset.tanque || tr.cells[0]?.innerText || '').trim().toLowerCase();
-                const previo = mapaPrevio[nombreTk];
-                if (previo) {
-                    const inputCod = tr.querySelector('.input-codigo');
-                    const inputDesc = tr.querySelector('.input-descripcion');
-                    if (inputCod) inputCod.value = previo.codigo;
-                    if (inputDesc) inputDesc.value = previo.descripcion;
-                }
-            });
-        }
+        cargarDetallesEnTablaTanques(detalles); // Misma función que llena código, descripción, valor_medido, nro_conca, kg_manual y dispara el cálculo de fila
     } catch (err) {
-        console.error('Error precargando último relevamiento:', err);
+        console.error('Error al cargar último relevamiento:', err);
     }
 
     document.getElementById('modalRelevamiento').style.display = 'flex';
