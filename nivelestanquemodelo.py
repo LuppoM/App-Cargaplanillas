@@ -65,7 +65,34 @@ def obtener_relevamiento_por_id(relevamiento_id: int):
             registro["detalles"] = cur.fetchall()
             return registro
 
+def obtener_ultimo_relevamiento():
+    """Devuelve el detalle del último relevamiento registrado para precargar uno nuevo."""
+    with obtener_conexion() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("""
+                SELECT id, fecha_hora, supervisor, operario
+                FROM relevamientos_tanques
+                ORDER BY fecha_hora DESC, id DESC
+                LIMIT 1;
+            """)
+            ultimo = cur.fetchone()
+            if not ultimo:
+                return None
 
+            cur.execute("""
+                SELECT 
+                    tanque,
+                    COALESCE(TRIM(codigo), '') AS codigo,
+                    COALESCE(TRIM(descripcion), '') AS descripcion
+                FROM relevamientos_tanques_detalle
+                WHERE relevamiento_id = %s
+                ORDER BY id ASC;
+            """, (ultimo["id"],))
+            
+            return {
+                "ultimo_id": ultimo["id"],
+                "detalles": cur.fetchall()
+            }
 def _preparar_filas_detalle(relevamiento_id: int, detalles: list):
     """Normaliza cada fila de tanque antes de insertarla en la tabla detalle."""
     filas = []

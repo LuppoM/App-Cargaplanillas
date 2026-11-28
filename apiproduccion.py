@@ -24,7 +24,7 @@ import controldecomisomodelo
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 import controldecomisopdf
 import teoricosmodelo
-
+import nivelestanquemodelo
 # En apiproduccion.py
 app = FastAPI(title="API PRODUCCIÓN")
 
@@ -562,7 +562,13 @@ def pdf_cantidad_tanques(id_relevamiento: int):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al generar PDF: {str(e)}")
-    
+@app.get("/api/ntanque/ultimo")
+def api_obtener_ultimo_relevamiento():
+    try:
+        data = nivelestanquemodelo.obtener_ultimo_relevamiento()
+        return {"status": "ok", "data": data}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 

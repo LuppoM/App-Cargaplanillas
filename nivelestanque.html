@@ -224,7 +224,45 @@
             console.error("Error al cargar catálogo de códigos:", err);
         }
     }
+    async function abrirNuevoRelevamiento() {
+    // 1. Limpiar campos del formulario (fecha actual, supervisor, operario, inputs de medición)
+    limpiarFormularioRelevamiento();
 
+    try {
+        const res = await fetch('/api/ntanque/ultimo');
+        const json = await res.json();
+
+        if (json.status === 'ok' && json.data && Array.isArray(json.data.detalles)) {
+            // Indexar por nombre de tanque normalizado
+            const mapaPrevio = {};
+            json.data.detalles.forEach(d => {
+                const key = String(d.tanque || '').trim().toLowerCase();
+                if (key) {
+                    mapaPrevio[key] = {
+                        codigo: d.codigo || '',
+                        descripcion: d.descripcion || ''
+                    };
+                }
+            });
+
+            // Recorrer las filas de la tabla en pantalla y precargar código y descripción
+            document.querySelectorAll('#tablaTanques tbody tr').forEach(tr => {
+                const nombreTk = (tr.dataset.tanque || tr.cells[0]?.innerText || '').trim().toLowerCase();
+                const previo = mapaPrevio[nombreTk];
+                if (previo) {
+                    const inputCod = tr.querySelector('.input-codigo');
+                    const inputDesc = tr.querySelector('.input-descripcion');
+                    if (inputCod) inputCod.value = previo.codigo;
+                    if (inputDesc) inputDesc.value = previo.descripcion;
+                }
+            });
+        }
+    } catch (err) {
+        console.error('Error precargando último relevamiento:', err);
+    }
+
+    document.getElementById('modalRelevamiento').style.display = 'flex';
+}
     function actualizarDatalistCodigos() {
         let dl = document.getElementById('datalist-codigos-tanques');
         if (!dl) {
