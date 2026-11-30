@@ -22,14 +22,14 @@
             <button class="btn-tool btn-tool-edit" onclick="modificarSeleccionado()">Modificar</button>
             <button class="btn-tool btn-tool-delete" onclick="eliminarSeleccionado()">Eliminar</button>
             <div class="dropdown-imprimir">
-            <button type="button" class="btn-tool btn-tool-print" onclick="toggleMenuImprimir(event)">
-                Imprimir ▼
-            </button>
-    <div id="menu-imprimir" class="dropdown-imprimir-menu" style="display: none;">
-        <button type="button" onclick="imprimirPlanillaBlanco()">Planilla en Blanco</button>
-        <button type="button" onclick="imprimirCantidadTanques()">Cantidad en Tanques</button>
-    </div>
-</div>
+                <button type="button" class="btn-tool btn-tool-print" onclick="toggleMenuImprimir(event)">
+                    Imprimir ▼
+                </button>
+                <div id="menu-imprimir" class="dropdown-imprimir-menu" style="display: none;">
+                    <button type="button" onclick="imprimirPlanillaBlanco()">Planilla en Blanco</button>
+                    <button type="button" onclick="imprimirCantidadTanques()">Cantidad en Tanques</button>
+                </div>
+            </div>
             <button class="btn-tool btn-tool-back" onclick="window.location.href='/'">Volver</button>
         </div>
         <div class="toolstrip-group">
@@ -192,6 +192,8 @@
         { tanque: "laurico",             altura: 94,  capacidad: 3000 }
     ];
 
+    const CAPACIDAD_CONCA_DEFAULT = 3000;
+
     let relevamientosGlobales = [];
     let catalogoCodigos = [];
     let idSeleccionado = null;
@@ -224,28 +226,7 @@
             console.error("Error al cargar catálogo de códigos:", err);
         }
     }
-    async function abrirNuevoRelevamiento() {
-    idRelevamientoActual = null; // Importante: null para que al guardar haga INSERT y no UPDATE
-    document.getElementById('modalTitulo').innerText = 'Nuevo Relevamiento de Tanques';
 
-    // 1. Cabecera como carga nueva (fecha/hora actual, supervisor y operario vacíos)
-    setFechaHoraActual();
-    document.getElementById('inputSupervisor').value = '';
-    document.getElementById('inputOperario').value = '';
-
-    // 2. Traer los valores de los tanques del último relevamiento (igual que en Modificar)
-    try {
-        const res = await fetch('/api/tanques/ultimo');
-        const json = await res.json();
-        const detalles = (json.data && json.data.detalles) || json.detalles || [];
-
-        cargarDetallesEnTablaTanques(detalles); // Misma función que llena código, descripción, valor_medido, nro_conca, kg_manual y dispara el cálculo de fila
-    } catch (err) {
-        console.error('Error al cargar último relevamiento:', err);
-    }
-
-    document.getElementById('modalRelevamiento').style.display = 'flex';
-}
     function actualizarDatalistCodigos() {
         let dl = document.getElementById('datalist-codigos-tanques');
         if (!dl) {
@@ -355,7 +336,6 @@
 
         let listaMostrar = relevamientosGlobales;
         if (!hayFiltroActivo) {
-            // Muestra los 3 turnos más recientes del día
             listaMostrar = relevamientosGlobales.slice(0, 3);
         } else {
             listaMostrar = relevamientosGlobales.filter(item => {
@@ -417,30 +397,81 @@
         }
     }
 
+    function tieneConcaConChocolate(det) {
+        if (!det) return false;
+        const nroConca = det.nro_conca;
+        const kgMan = parseFloat(det.kg_manual) || 0;
+        const desc = String(det.descripcion || '').trim().toLowerCase();
+
+        const hayNroConca = nroConca !== null && nroConca !== undefined && String(nroConca).trim() !== '' && Number(nroConca) > 0;
+        const hayKgConca = kgMan > 0;
+        const contieneChocolate = desc.includes('chocolate');
+
+        return (hayNroConca || hayKgConca) && contieneChocolate;
+    }
+
     function renderizarSalaTanques(detalles) {
         const grid = document.getElementById('grid-sala-tanques');
         if (!grid) return;
         grid.innerHTML = '';
 
+        // 1. Renderizar los 14 tanques principales
         CONFIG_TANQUES.forEach(cfg => {
             const det = detalles.find(d => d.tanque.toLowerCase().trim() === cfg.tanque.toLowerCase().trim()) || {};
             const calc = calcularFilaTanque(cfg, det.valor_medido, det.nro_conca, det.kg_manual);
             const descCorta = det.descripcion ? det.descripcion : 'Sin producto';
+            const conConca = tieneConcaConChocolate(det);
+
+            // Si tiene conca aparte, en el cilindro del tanque mostramos la cantidad propia del tanque
+            const kgEnTanque = conConca ? calc.cantidad : calc.total;
+            const pctEnTanque = (det.valor_medido !== null && det.valor_medido !== "" && cfg.altura > 0)
+                ? calc.nPct
+                : (conConca ? 0 : calc.nPct);
 
             const col = document.createElement('div');
             col.className = 'tanque-visual-item';
             col.innerHTML = `
-                <div class="tanque-pct-badge ${calc.nPct > 0 ? 'activo' : ''}">${calc.nPct}%</div>
+                <div class="tanque-pct-badge ${pctEnTanque > 0 ? 'activo' : ''}">${pctEnTanque}%</div>
                 <div class="tanque-cilindro">
                     <div class="tanque-tapa-superior"></div>
-                    <div class="tanque-relleno" style="height: ${calc.nPct}%;">
-                        ${calc.total > 0 ? `<span class="tanque-kg-interno">${calc.total.toLocaleString('es-AR')} kg</span>` : ''}
+                    <div class="tanque-relleno" style="height: ${pctEnTanque}%;">
+                        ${kgEnTanque > 0 ? `<span class="tanque-kg-interno">${kgEnTanque.toLocaleString('es-AR')} kg</span>` : ''}
                     </div>
                 </div>
                 <div class="tanque-nombre-label">${cfg.tanque}</div>
                 <div class="tanque-desc-sublabel" title="${descCorta}">${descCorta}</div>
             `;
             grid.appendChild(col);
+        });
+
+        // 2. Renderizar las concas que contengan chocolate
+        detalles.forEach(det => {
+            if (!tieneConcaConChocolate(det)) return;
+
+            const nroConca = det.nro_conca;
+            const kgMan = Math.round(parseFloat(det.kg_manual) || 0);
+            const desc = String(det.descripcion || '').trim();
+            const nombreConca = (nroConca !== null && nroConca !== undefined && Number(nroConca) > 0)
+                ? `CONCA #${nroConca}`
+                : `CONCA (${det.tanque})`;
+            const pctConca = kgMan > 0
+                ? Math.min(100, Math.max(10, Math.round((kgMan / CAPACIDAD_CONCA_DEFAULT) * 100)))
+                : 50;
+
+            const colConca = document.createElement('div');
+            colConca.className = 'tanque-visual-item conca-visual-item';
+            colConca.innerHTML = `
+                <div class="tanque-pct-badge activo">${pctConca}%</div>
+                <div class="tanque-cilindro">
+                    <div class="tanque-tapa-superior"></div>
+                    <div class="tanque-relleno" style="height: ${pctConca}%;">
+                        ${kgMan > 0 ? `<span class="tanque-kg-interno">${kgMan.toLocaleString('es-AR')} kg</span>` : ''}
+                    </div>
+                </div>
+                <div class="tanque-nombre-label">${nombreConca}</div>
+                <div class="tanque-desc-sublabel" title="${desc}">${desc}</div>
+            `;
+            grid.appendChild(colConca);
         });
     }
 
@@ -719,48 +750,49 @@
     function aplicarFiltros() {
         renderizarTablaPrincipal();
     }
-        function toggleMenuImprimir(event) {
-    event.stopPropagation();
-    const menu = document.getElementById('menu-imprimir');
-    menu.style.display = (menu.style.display === 'block') ? 'none' : 'block';
-}
 
-window.addEventListener('click', function() {
-    const menu = document.getElementById('menu-imprimir');
-    if (menu) menu.style.display = 'none';
-});
+    function toggleMenuImprimir(event) {
+        event.stopPropagation();
+        const menu = document.getElementById('menu-imprimir');
+        menu.style.display = (menu.style.display === 'block') ? 'none' : 'block';
+    }
 
-async function abrirPdf(url) {
-    const ventana = window.open('', '_blank');
-    try {
-        const resp = await fetch(url); // el interceptor de seguridad.js agrega X-Usuario
-        if (!resp.ok) {
-            const err = await resp.json().catch(() => ({}));
+    window.addEventListener('click', function() {
+        const menu = document.getElementById('menu-imprimir');
+        if (menu) menu.style.display = 'none';
+    });
+
+    async function abrirPdf(url) {
+        const ventana = window.open('', '_blank');
+        try {
+            const resp = await fetch(url); // el interceptor de seguridad.js agrega X-Usuario
+            if (!resp.ok) {
+                const err = await resp.json().catch(() => ({}));
+                if (ventana) ventana.close();
+                alert(err.detail || 'No se pudo generar el PDF.');
+                return;
+            }
+            const blobUrl = URL.createObjectURL(await resp.blob());
+            if (ventana) ventana.location = blobUrl; else window.location = blobUrl;
+        } catch (e) {
             if (ventana) ventana.close();
-            alert(err.detail || 'No se pudo generar el PDF.');
+            alert('Error: ' + e.message);
+        }
+    }
+
+    function imprimirPlanillaBlanco() {
+        document.getElementById('menu-imprimir').style.display = 'none';
+        abrirPdf('/api/ntanque/pdf/blanco');
+    }
+
+    function imprimirCantidadTanques() {
+        document.getElementById('menu-imprimir').style.display = 'none';
+        if (!idSeleccionado) {
+            alert("Seleccione un relevamiento de la tabla para imprimir la cantidad en tanques.");
             return;
         }
-        const blobUrl = URL.createObjectURL(await resp.blob());
-        if (ventana) ventana.location = blobUrl; else window.location = blobUrl;
-    } catch (e) {
-        if (ventana) ventana.close();
-        alert('Error: ' + e.message);
+        abrirPdf(`/api/ntanque/pdf/cantidad/${idSeleccionado}`);
     }
-}
-
-function imprimirPlanillaBlanco() {
-    document.getElementById('menu-imprimir').style.display = 'none';
-    abrirPdf('/api/ntanque/pdf/blanco');
-}
-
-function imprimirCantidadTanques() {
-    document.getElementById('menu-imprimir').style.display = 'none';
-    if (!idSeleccionado) {
-        alert("Seleccione un relevamiento de la tabla para imprimir la cantidad en tanques.");
-        return;
-    }
-    abrirPdf(`/api/ntanque/pdf/cantidad/${idSeleccionado}`);
-}
 </script>
 </body>
 </html>
