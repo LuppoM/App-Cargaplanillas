@@ -484,12 +484,25 @@ def imprimir_planilla_tanques_blanca():
     )
 
 
-@app.get("/api/ntanque/{relevamiento_id}")
-def obtener_relevamiento_tanque(relevamiento_id: int):
-    registro = nivelestanquemodelo.obtener_relevamiento_por_id(relevamiento_id)
-    if not registro:
-        raise HTTPException(status_code=404, detail="Relevamiento de tanques no encontrado")
-    return {"ok": True, "datos": registro}
+@app.get("/api/ntanque/pdf/cantidad/{id_relevamiento}")
+def pdf_cantidad_tanques(id_relevamiento: int):
+    try:
+        relevamiento = nivelestanquemodelo.obtener_relevamiento_por_id(id_relevamiento)
+        if not relevamiento:
+            raise HTTPException(status_code=404, detail="Relevamiento no encontrado")
+
+        pdf_buffer = nivelestanquepdf.generar_pdf_cantidad_tanques(relevamiento)
+        return StreamingResponse(
+            pdf_buffer,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'inline; filename="cantidad_tanques_{id_relevamiento}.pdf"'
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error al generar PDF: {str(e)}")
 
 
 @app.get("/api/ntanque/{relevamiento_id}/pdf")
