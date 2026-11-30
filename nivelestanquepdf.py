@@ -1,4 +1,5 @@
 import io
+from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from reportlab.lib import colors
@@ -24,6 +25,8 @@ CONFIG_TANQUES_PDF = [
     {"tanque": "laurico", "altura": 94, "capacidad": 3000},
 ]
 
+CAPACIDAD_CONCA_DEFAULT = 3000.0
+
 
 def _to_float(valor: Any) -> Optional[float]:
     if valor is None:
@@ -33,7 +36,11 @@ def _to_float(valor: Any) -> Optional[float]:
     texto = str(valor).strip()
     if not texto or texto == "-":
         return None
-    texto = texto.replace(".", "").replace(",", ".") if texto.count(",") == 1 and texto.count(".") > 1 else texto.replace(",", ".")
+    texto = (
+        texto.replace(".", "").replace(",", ".")
+        if texto.count(",") == 1 and texto.count(".") > 1
+        else texto.replace(",", ".")
+    )
     try:
         return float(texto)
     except ValueError:
@@ -47,146 +54,165 @@ def _formato_entero_ar(numero: Optional[float]) -> str:
     return f"{entero:,}".replace(",", ".")
 
 
-def _es_conca_con_chocolate(nro_conca: Any, kg_manual: Optional[float], descripcion: str) -> bool:
-    tiene_nro_conca = nro_conca is not None and str(nro_conca).strip() not in ("", "-", "0")
-    tiene_kg_conca = kg_manual is not None and kg_manual > 0
-    es_chocolate = "chocolate" in (descripcion or "").lower()
-    return (tiene_nro_conca or tiene_kg_conca) and es_chocolate
+def _formatear_fecha_pdf(valor: Any) -> str:
+    if not valor:
+        return "-"
+    if isinstance(valor, datetime):
+        return valor.strftime("%d/%m/%Y %H:%M")
+    texto = str(valor).strip()
+    try:
+        dt = datetime.fromisoformat(texto.replace("Z", "+00:00"))
+        return dt.strftime("%d/%m/%Y %H:%M")
+    except ValueError:
+        return texto
 
 
-class ConcaChocolateFlowable(Flowable):
-    """Dibuja una conca con relleno de chocolate cuando hay conca asignada y contiene chocolate."""
+def _tiene_conca_con_chocolate(det: Dict[str, Any]) -> bool:
+    if not det:
+        return False
+    nro_conca = det.get("nro_conca")
+    kg_manual = _to_float(det.get("kg_manual")) or 0.0
+    desc = str(det.get("descripcion") or "").strip().lower()
+
+    hay_nro = nro_conca is not None and str(nro_conca).strip() not in ("", "-", "0")
+    hay_kg = kg_manual > 0
+    return (hay_nro or hay_kg) and ("chocolate" in desc)
+
+
+class TarjetaCilindroFlowable(Flowable):
+    """Dibuja una tarjeta vertical con cilindro, badge de porcentaje, kilos y producto (tanque o conca)."""
 
     def __init__(
         self,
-        nro_conca: Any = None,
-        kg_conca: Optional[float] = None,
-        descripcion: str = "",
-        width: float = 34 * mm,
-        height: float = 16 * mm,
+        nombre: str,
+        porcentaje: int,
+        kilos: float,
+        descripcion: str,
+        es_conca: bool = False,
+        width: float = 25.5 * mm,
+        height: float = 64 * mm,
     ):
         super().__init__()
-        self.nro_conca = nro_conca
-        self.kg_conca = kg_conca
-        self.descripcion = descripcion or ""
+        self.nombre = nombre
+        self.porcentaje = max(0, min(100, int(round(porcentaje))))
+        self.kilos = kilos
+        self.descripcion = (descripcion or "").strip() or "Sin producto"
+        self.es_conca = es_conca
         self.width = width
         self.height = height
+
+    def _partir_lineas(self, texto: str, max_chars: int = 16, max_lineas: int = 3) -> List[str]:
+        palabras = texto.split()
+        lineas: List[str] = []
+        actual = ""
+        for p in palabras:
+            candidato = f"{actual} {p}".strip()
+            if len(candidato) <= max_chars:
+                actual = candidato
+            else:
+                if actual:
+                    lineas.append(actual)
+                actual = p[:max_chars]
+                if len(lineas) == max_lineas:
+                    break
+        if actual and len(lineas) < max_lineas:
+            lineas.append(actual)
+        return lineas[:max_lineas]
 
     def draw(self):
         c = self.canv
         w = self.width
         h = self.height
-
         c.saveState()
 
-        # Cuba / batea exterior
-        margen_x = 1.5 * mm
-        margen_y = 1.5 * mm
-        cuba_w = w - 2 * margen_x
-        cuba_h = h - 2 * margen_y
+        # Tarjeta contenedora
+        borde_card = colors.HexColor("#d97706") if self.es_conca else colors.HexColor("#cbd5e1")
+        fondo_card = colors.HexColor("#fffbeb") if self.es_conca else colors.HexColor("#f8fafc")
+        c.setFillColor(fondo_card)
+        c.setStrokeColor(borde_card)
+        c.setLineWidth(0.8)
+        c.roundRect(0.6 * mm, 0.6 * mm, w - 1.2 * mm, h - 1.2 * mm, 2 * mm, stroke=1, fill=1)
 
-        # Relleno interior de chocolate
-        relleno_h = cuba_h * 0.62
-        c.setFillColor(colors.HexColor("#5c2a12"))
-        c.setStrokeColor(colors.HexColor("#3b1808"))
+        # Badge superior de porcentaje
+        badge_w = 11 * mm
+        badge_h = 4.2 * mm
+        badge_x = (w - badge_w) / 2
+        badge_y = h - 6.2 * mm
+        activo = self.porcentaje > 0 or self.kilos > 0
+        c.setFillColor(colors.HexColor("#fef3c7") if activo else colors.HexColor("#e2e8f0"))
+        c.setStrokeColor(colors.HexColor("#f59e0b") if activo else colors.HexColor("#cbd5e1"))
         c.setLineWidth(0.6)
-        c.roundRect(margen_x, margen_y, cuba_w, relleno_h, 2 * mm, stroke=1, fill=1)
+        c.roundRect(badge_x, badge_y, badge_w, badge_h, 1.8 * mm, stroke=1, fill=1)
 
-        # Contorno de la conca
-        c.setFillColor(colors.transparent)
-        c.setStrokeColor(colors.HexColor("#1e293b"))
-        c.setLineWidth(1.0)
-        c.roundRect(margen_x, margen_y, cuba_w, cuba_h, 2.5 * mm, stroke=1, fill=0)
-
-        # Etiqueta con N° Conca y/o Kg
-        partes = []
-        if self.nro_conca is not None and str(self.nro_conca).strip() not in ("", "-", "0"):
-            partes.append(f"Conca #{str(self.nro_conca).strip()}")
-        if self.kg_conca is not None and self.kg_conca > 0:
-            partes.append(f"{_formato_entero_ar(self.kg_conca)} kg")
-
-        etiqueta = " · ".join(partes) if partes else "Conca Choc."
         c.setFont("Helvetica-Bold", 6.5)
-        c.setFillColor(colors.HexColor("#ffffff"))
-        c.drawCentredString(w / 2, margen_y + (relleno_h / 2) - 2, etiqueta)
+        c.setFillColor(colors.HexColor("#b45309") if activo else colors.HexColor("#64748b"))
+        c.drawCentredString(w / 2, badge_y + 1.2 * mm, f"{self.porcentaje}%")
+
+        # Cilindro vertical
+        cil_w = 15.5 * mm
+        cil_h = 31 * mm
+        cil_x = (w - cil_w) / 2
+        cil_y = badge_y - cil_h - 2.2 * mm
+
+        c.setFillColor(colors.HexColor("#dbe4ee"))
+        c.setStrokeColor(colors.HexColor("#94a3b8"))
+        c.setLineWidth(0.8)
+        c.roundRect(cil_x, cil_y, cil_w, cil_h, 1.8 * mm, stroke=1, fill=1)
+
+        # Relleno marrón chocolate
+        if self.porcentaje > 0:
+            relleno_h = max(3.5 * mm, (cil_h - 1.2 * mm) * (self.porcentaje / 100.0))
+            c.setFillColor(colors.HexColor("#4a200c"))
+            c.setStrokeColor(colors.HexColor("#3a1808"))
+            c.setLineWidth(0.4)
+            c.roundRect(
+                cil_x + 0.5 * mm,
+                cil_y + 0.5 * mm,
+                cil_w - 1.0 * mm,
+                relleno_h,
+                1.4 * mm,
+                stroke=1,
+                fill=1,
+            )
+
+        # Etiqueta negra con kg adentro del cilindro
+        if self.kilos > 0:
+            tag_w = cil_w - 2.2 * mm
+            tag_h = 4.0 * mm
+            tag_x = cil_x + 1.1 * mm
+            tag_y = cil_y + (cil_h * (self.porcentaje / 100.0) / 2) - (tag_h / 2)
+            tag_y = max(cil_y + 1.5 * mm, min(cil_y + cil_h - tag_h - 1.5 * mm, tag_y))
+            c.setFillColor(colors.HexColor("#1e1b18"))
+            c.roundRect(tag_x, tag_y, tag_w, tag_h, 1 * mm, stroke=0, fill=1)
+            c.setFont("Helvetica-Bold", 5.8)
+            c.setFillColor(colors.white)
+            c.drawCentredString(w / 2, tag_y + 1.1 * mm, f"{_formato_entero_ar(self.kilos)} kg")
+
+        # Nombre del tanque o conca
+        nombre_y = cil_y - 3.6 * mm
+        c.setFont("Helvetica-Bold", 6.3)
+        c.setFillColor(colors.HexColor("#0f172a"))
+        c.drawCentredString(w / 2, nombre_y, self.nombre[:20])
+
+        # Caja inferior con descripción del producto
+        box_x = 1.8 * mm
+        box_y = 1.8 * mm
+        box_w = w - 3.6 * mm
+        box_h = nombre_y - box_y - 1.8 * mm
+        if box_h > 3 * mm:
+            c.setFillColor(colors.HexColor("#f1f5f9"))
+            c.setStrokeColor(colors.HexColor("#cbd5e1"))
+            c.setLineWidth(0.5)
+            c.roundRect(box_x, box_y, box_w, box_h, 1.2 * mm, stroke=1, fill=1)
+
+            lineas = self._partir_lineas(self.descripcion, max_chars=17, max_lineas=3)
+            c.setFont("Helvetica", 4.8)
+            c.setFillColor(colors.HexColor("#475569") if self.descripcion != "Sin producto" else colors.HexColor("#94a3b8"))
+            inicio_texto_y = box_y + box_h - 2.6 * mm
+            for i, linea in enumerate(lineas):
+                c.drawCentredString(w / 2, inicio_texto_y - i * 2.3 * mm, linea)
 
         c.restoreState()
-
-
-def _calcular_fila(cfg: Dict[str, Any], det: Dict[str, Any]) -> Dict[str, Any]:
-    altura = float(cfg.get("altura") or 0)
-    capacidad = float(cfg.get("capacidad") or 0)
-
-    codigo = str(det.get("codigo") or "").strip()
-    descripcion = str(det.get("descripcion") or "").strip()
-    valor_medido = _to_float(det.get("valor_medido"))
-    nro_conca = det.get("nro_conca")
-    kg_manual = _to_float(det.get("kg_manual"))
-
-    n_cm: Optional[float] = None
-    n_pct: Optional[float] = None
-    cantidad: float = 0.0
-
-    if valor_medido is not None and altura > 0:
-        n_cm = max(0.0, altura - valor_medido)
-        n_pct = min(100.0, max(0.0, (n_cm / altura) * 100.0))
-        cantidad = (capacidad / altura) * n_cm
-    elif kg_manual is not None and kg_manual > 0 and capacidad > 0:
-        n_pct = min(100.0, max(0.0, (kg_manual / capacidad) * 100.0))
-
-    kg_man_num = kg_manual if kg_manual is not None else 0.0
-    total_kg = cantidad + kg_man_num
-    tiene_dibujo_conca = _es_conca_con_chocolate(nro_conca, kg_man_num, descripcion)
-
-    return {
-        "tanque": cfg["tanque"],
-        "codigo": codigo if codigo else "-",
-        "descripcion": descripcion if descripcion else "-",
-        "valor_medido_str": "-" if valor_medido is None else f"{valor_medido:g}",
-        "n_cm_str": "-" if n_cm is None else str(int(round(n_cm))),
-        "n_pct_str": "-" if n_pct is None else f"{int(round(n_pct))}%",
-        "cantidad_num": cantidad,
-        "cantidad_str": _formato_entero_ar(cantidad) if cantidad > 0 else "-",
-        "nro_conca_str": "-" if nro_conca is None or str(nro_conca).strip() in ("", "0") else str(nro_conca).strip(),
-        "kg_manual_num": kg_man_num,
-        "kg_manual_str": _formato_entero_ar(kg_man_num) if kg_man_num > 0 else "-",
-        "total_num": total_kg,
-        "total_str": _formato_entero_ar(total_kg) if total_kg > 0 else "-",
-        "tiene_dibujo_conca": tiene_dibujo_conca,
-        "nro_conca": nro_conca,
-        "descripcion_raw": descripcion,
-    }
-
-
-def _construir_estilo_base(num_filas_tanques: int, con_columna_conca_visual: bool = False) -> TableStyle:
-    estilos = [
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, 0), 8.5),
-        ("ALIGN", (0, 0), (-1, 0), "CENTER"),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("FONTNAME", (0, 1), (0, -2), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 1), (0, -2), 8.5),
-        ("ALIGN", (0, 1), (0, -2), "LEFT"),
-        ("LEFTPADDING", (0, 1), (0, -2), 6),
-        ("BACKGROUND", (0, 1), (0, -2), colors.HexColor("#f8fafc")),
-        ("BACKGROUND", (3, 1), (3, -2), colors.HexColor("#fffbeb")),
-        ("BACKGROUND", (7, 1), (8, -2), colors.HexColor("#fffbeb")),
-        ("BACKGROUND", (9, 1), (9, -2), colors.HexColor("#f0fdf4")),
-        ("SPAN", (0, -1), (5, -1)),
-        ("ALIGN", (0, -1), (5, -1), "RIGHT"),
-        ("RIGHTPADDING", (0, -1), (5, -1), 8),
-        ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
-        ("FONTSIZE", (0, -1), (-1, -1), 9.0),
-        ("BACKGROUND", (0, -1), (8, -1), colors.HexColor("#f1f5f9")),
-        ("BACKGROUND", (9, -1), (9, -1), colors.HexColor("#dcfce7")),
-        ("GRID", (0, 0), (-1, -1), 0.7, colors.HexColor("#475569")),
-        ("LINEABOVE", (0, -1), (-1, -1), 1.3, colors.HexColor("#1e293b")),
-    ]
-    if con_columna_conca_visual:
-        estilos.append(("ALIGN", (10, 1), (10, -2), "CENTER"))
-    return TableStyle(estilos)
 
 
 def generar_pdf_planilla_blanca() -> io.BytesIO:
@@ -242,28 +268,39 @@ def generar_pdf_planilla_blanca() -> io.BytesIO:
         "TOTAL (Kg)",
     ]
     filas_tabla: List[List[Any]] = [encabezados]
-
     for cfg in CONFIG_TANQUES_PDF:
         filas_tabla.append([cfg["tanque"], "", "", "", "", "", "", "", "", ""])
-
     filas_tabla.append(["TOTAL GENERAL EN PLANTA:", "", "", "", "", "", "", "", "", ""])
 
-    anchos_col = [
-        36 * mm,
-        24 * mm,
-        64 * mm,
-        22 * mm,
-        16 * mm,
-        16 * mm,
-        25 * mm,
-        18 * mm,
-        28 * mm,
-        24 * mm,
-    ]
+    anchos_col = [36 * mm, 24 * mm, 64 * mm, 22 * mm, 16 * mm, 16 * mm, 25 * mm, 18 * mm, 28 * mm, 24 * mm]
     altos_fila = [9 * mm] + [9.5 * mm] * len(CONFIG_TANQUES_PDF) + [10 * mm]
 
     tabla = Table(filas_tabla, colWidths=anchos_col, rowHeights=altos_fila, repeatRows=1)
-    tabla.setStyle(_construir_estilo_base(len(CONFIG_TANQUES_PDF), con_columna_conca_visual=False))
+    tabla.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, 0), 8.5),
+        ("ALIGN", (0, 0), (-1, 0), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("FONTNAME", (0, 1), (0, -2), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 1), (0, -2), 9),
+        ("ALIGN", (0, 1), (0, -2), "LEFT"),
+        ("LEFTPADDING", (0, 1), (0, -2), 6),
+        ("BACKGROUND", (0, 1), (0, -2), colors.HexColor("#f8fafc")),
+        ("BACKGROUND", (3, 1), (3, -2), colors.HexColor("#fffbeb")),
+        ("BACKGROUND", (7, 1), (8, -2), colors.HexColor("#fffbeb")),
+        ("BACKGROUND", (9, 1), (9, -2), colors.HexColor("#f0fdf4")),
+        ("SPAN", (0, -1), (5, -1)),
+        ("ALIGN", (0, -1), (5, -1), "RIGHT"),
+        ("RIGHTPADDING", (0, -1), (5, -1), 8),
+        ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+        ("FONTSIZE", (0, -1), (-1, -1), 9.5),
+        ("BACKGROUND", (0, -1), (8, -1), colors.HexColor("#f1f5f9")),
+        ("BACKGROUND", (9, -1), (9, -1), colors.HexColor("#dcfce7")),
+        ("GRID", (0, 0), (-1, -1), 0.7, colors.HexColor("#475569")),
+        ("LINEABOVE", (0, -1), (-1, -1), 1.3, colors.HexColor("#1e293b")),
+    ]))
     elementos.append(tabla)
 
     doc.build(elementos)
@@ -272,11 +309,11 @@ def generar_pdf_planilla_blanca() -> io.BytesIO:
 
 
 def generar_pdf_cantidad_tanques(relevamiento: Dict[str, Any]) -> io.BytesIO:
-    """Genera el PDF de cantidad en tanques y dibuja la conca con chocolate cuando aplique."""
+    """Genera el Informe Visual de Stock en Tanques (A4 vertical) incluyendo las concas con chocolate."""
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
-        pagesize=landscape(A4),
+        pagesize=A4,
         leftMargin=10 * mm,
         rightMargin=10 * mm,
         topMargin=10 * mm,
@@ -284,31 +321,10 @@ def generar_pdf_cantidad_tanques(relevamiento: Dict[str, Any]) -> io.BytesIO:
     )
 
     styles = getSampleStyleSheet()
-    estilo_titulo = ParagraphStyle(
-        "TituloCantidad",
-        parent=styles["Heading1"],
-        fontSize=14,
-        textColor=colors.HexColor("#1e3a5f"),
-        spaceAfter=4,
-    )
-    estilo_sub = ParagraphStyle(
-        "SubCantidad",
-        parent=styles["Normal"],
-        fontSize=9.5,
-        textColor=colors.HexColor("#334155"),
-        spaceAfter=8,
-    )
-    estilo_total = ParagraphStyle(
-        "TotalCantidad",
-        parent=styles["Normal"],
-        fontSize=11,
-        textColor=colors.HexColor("#166534"),
-    )
-
     rev_id = relevamiento.get("id", "")
-    fecha_hora = relevamiento.get("fecha_hora", "")
-    supervisor = relevamiento.get("supervisor", "")
-    operario = relevamiento.get("operario", "")
+    fecha_str = _formatear_fecha_pdf(relevamiento.get("fecha_hora"))
+    supervisor = relevamiento.get("supervisor") or "-"
+    operario = relevamiento.get("operario") or "-"
 
     detalles_lista: Iterable[Dict[str, Any]] = relevamiento.get("detalles") or []
     mapa_detalles: Dict[str, Dict[str, Any]] = {
@@ -317,121 +333,158 @@ def generar_pdf_cantidad_tanques(relevamiento: Dict[str, Any]) -> io.BytesIO:
         if str(d.get("tanque") or "").strip()
     }
 
-    encabezados = [
-        "TK",
-        "Código",
-        "Descripción",
-        "Valor Medido",
-        "N / CM",
-        "N / %",
-        "Cantidad (Kg)",
-        "N° Conca",
-        "Kg Conca / Manual",
-        "TOTAL (Kg)",
-        "Conca Choc.",
-    ]
-    filas_tabla: List[List[Any]] = [encabezados]
-    altos_fila: List[float] = [8.5 * mm]
+    tarjetas: List[TarjetaCilindroFlowable] = []
+    tanques_con_stock = 0
+    total_stock_planta = 0.0
 
-    suma_cant = 0.0
-    suma_kg_man = 0.0
-    suma_total = 0.0
-    concas_chocolate: List[ConcaChocolateFlowable] = []
-
+    # 1. Tarjetas de los 14 tanques principales
     for cfg in CONFIG_TANQUES_PDF:
         clave = cfg["tanque"].strip().lower()
         det = mapa_detalles.get(clave, {})
-        calc = _calcular_fila(cfg, det)
+        altura = float(cfg.get("altura") or 0)
+        capacidad = float(cfg.get("capacidad") or 0)
 
-        suma_cant += calc["cantidad_num"]
-        suma_kg_man += calc["kg_manual_num"]
-        suma_total += calc["total_num"]
+        valor_medido = _to_float(det.get("valor_medido"))
+        kg_manual = _to_float(det.get("kg_manual")) or 0.0
+        desc = str(det.get("descripcion") or "").strip()
+        con_conca = _tiene_conca_con_chocolate(det)
 
-        if calc["tiene_dibujo_conca"]:
-            celda_conca: Any = ConcaChocolateFlowable(
-                nro_conca=calc["nro_conca"],
-                kg_conca=calc["kg_manual_num"],
-                descripcion=calc["descripcion_raw"],
-                width=26 * mm,
-                height=11 * mm,
+        n_pct = 0
+        cantidad = 0.0
+        if valor_medido is not None and altura > 0:
+            n_cm = max(0.0, altura - valor_medido)
+            n_pct = int(round(min(100.0, max(0.0, (n_cm / altura) * 100.0))))
+            cantidad = (capacidad / altura) * n_cm
+        elif not con_conca and kg_manual > 0 and capacidad > 0:
+            n_pct = int(round(min(100.0, max(0.0, (kg_manual / capacidad) * 100.0))))
+
+        # Si tiene conca aparte con chocolate, el cilindro del tanque muestra solo la cantidad propia del tanque
+        kg_tanque = cantidad if con_conca else (cantidad + kg_manual)
+        if kg_tanque > 0:
+            tanques_con_stock += 1
+        total_stock_planta += cantidad + kg_manual
+
+        tarjetas.append(
+            TarjetaCilindroFlowable(
+                nombre=cfg["tanque"],
+                porcentaje=n_pct,
+                kilos=kg_tanque,
+                descripcion=desc,
+                es_conca=False,
             )
-            altos_fila.append(12.5 * mm)
-            concas_chocolate.append(
-                ConcaChocolateFlowable(
-                    nro_conca=calc["nro_conca"],
-                    kg_conca=calc["kg_manual_num"],
-                    descripcion=f"{cfg['tanque']} - {calc['descripcion_raw']}",
-                    width=36 * mm,
-                    height=15 * mm,
-                )
+        )
+
+    # 2. Tarjetas adicionales para cada conca con chocolate
+    for cfg in CONFIG_TANQUES_PDF:
+        clave = cfg["tanque"].strip().lower()
+        det = mapa_detalles.get(clave, {})
+        if not _tiene_conca_con_chocolate(det):
+            continue
+
+        nro_conca = str(det.get("nro_conca") or "").strip()
+        kg_manual = _to_float(det.get("kg_manual")) or 0.0
+        desc = str(det.get("descripcion") or "").strip()
+        nombre_conca = f"CONCA #{nro_conca}" if nro_conca and nro_conca != "0" else f"CONCA ({cfg['tanque']})"
+        pct_conca = int(round(min(100.0, max(10.0, (kg_manual / CAPACIDAD_CONCA_DEFAULT) * 100.0)))) if kg_manual > 0 else 50
+
+        tarjetas.append(
+            TarjetaCilindroFlowable(
+                nombre=nombre_conca,
+                porcentaje=pct_conca,
+                kilos=kg_manual,
+                descripcion=desc,
+                es_conca=True,
             )
-        else:
-            celda_conca = "-"
-            altos_fila.append(8.0 * mm)
+        )
 
-        filas_tabla.append([
-            calc["tanque"],
-            calc["codigo"],
-            calc["descripcion"],
-            calc["valor_medido_str"],
-            calc["n_cm_str"],
-            calc["n_pct_str"],
-            calc["cantidad_str"],
-            calc["nro_conca_str"],
-            calc["kg_manual_str"],
-            calc["total_str"],
-            celda_conca,
-        ])
+    # Banner superior marrón
+    banner = Table(
+        [
+            [Paragraph(f"<b>INFORME DE STOCK EN TANQUES — RELEVAMIENTO #{rev_id}</b>", ParagraphStyle(
+                "BannerTitle", parent=styles["Normal"], fontSize=13, textColor=colors.white
+            ))],
+            [Paragraph("Planta Chocolates  |  Estado Visual de Sala de Tanques", ParagraphStyle(
+                "BannerSub", parent=styles["Normal"], fontSize=8.5, textColor=colors.HexColor("#fde68a")
+            ))],
+        ],
+        colWidths=[190 * mm],
+    )
+    banner.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#4a2511")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("TOPPADDING", (0, 0), (-1, 0), 8),
+        ("BOTTOMPADDING", (0, -1), (-1, -1), 8),
+    ]))
 
-    filas_tabla.append([
-        "TOTAL GENERAL EN PLANTA:",
-        "",
-        "",
-        "",
-        "",
-        "",
-        _formato_entero_ar(suma_cant),
-        "",
-        _formato_entero_ar(suma_kg_man),
-        f"{_formato_entero_ar(suma_total)} kg",
-        "",
-    ])
-    altos_fila.append(9.5 * mm)
+    # Barra de cabecera (Fecha, Supervisor, Operario)
+    cabecera = Table(
+        [[
+            Paragraph(f"<b>Fecha y Hora:</b> {fecha_str}", ParagraphStyle("C1", fontSize=8.5)),
+            Paragraph(f"<b>Supervisor:</b> {supervisor}", ParagraphStyle("C2", fontSize=8.5, alignment=1)),
+            Paragraph(f"<b>Operario:</b> {operario}", ParagraphStyle("C3", fontSize=8.5, alignment=2)),
+        ]],
+        colWidths=[64 * mm, 63 * mm, 63 * mm],
+    )
+    cabecera.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+        ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#cbd5e1")),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+    ]))
 
-    anchos_col = [
-        32 * mm,
-        20 * mm,
-        56 * mm,
-        19 * mm,
-        14 * mm,
-        14 * mm,
-        22 * mm,
-        16 * mm,
-        24 * mm,
-        22 * mm,
-        28 * mm,
+    # Grilla de 7 columnas (2 filas para los 14 tanques + fila extra si hay concas con chocolate)
+    cols = 7
+    filas_grid: List[List[Any]] = []
+    for i in range(0, len(tarjetas), cols):
+        fila = list(tarjetas[i:i + cols])
+        while len(fila) < cols:
+            fila.append("")
+        filas_grid.append(fila)
+
+    grilla = Table(filas_grid, colWidths=[27.1 * mm] * cols)
+    grilla.setStyle(TableStyle([
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 1.5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 1.5),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+
+    # Barra inferior verde de totales
+    pie_totales = Table(
+        [[
+            Paragraph(
+                f"<b>Tanques con stock: {tanques_con_stock} / {len(CONFIG_TANQUES_PDF)}</b>",
+                ParagraphStyle("PieIzq", fontSize=9.5, textColor=colors.HexColor("#166534")),
+            ),
+            Paragraph(
+                f"<b>TOTAL STOCK EN PLANTA: {_formato_entero_ar(total_stock_planta)} kg</b>",
+                ParagraphStyle("PieDer", fontSize=11, textColor=colors.HexColor("#166534"), alignment=2),
+            ),
+        ]],
+        colWidths=[85 * mm, 105 * mm],
+    )
+    pie_totales.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#dcfce7")),
+        ("BOX", (0, 0), (-1, -1), 1.0, colors.HexColor("#22c55e")),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+    ]))
+
+    elementos = [
+        banner,
+        Spacer(1, 3 * mm),
+        cabecera,
+        Spacer(1, 4 * mm),
+        grilla,
+        Spacer(1, 4 * mm),
+        pie_totales,
     ]
-
-    elementos: List[Any] = [
-        Paragraph(f"PLANILLA TANQUES #{rev_id} — CANTIDAD EN TANQUES", estilo_titulo),
-        Paragraph(
-            f"<b>Fecha y Hora:</b> {fecha_hora} &nbsp;|&nbsp; "
-            f"<b>Supervisor:</b> {supervisor} &nbsp;|&nbsp; "
-            f"<b>Operario:</b> {operario}",
-            estilo_sub,
-        ),
-    ]
-
-    tabla = Table(filas_tabla, colWidths=anchos_col, rowHeights=altos_fila, repeatRows=1)
-    tabla.setStyle(_construir_estilo_base(len(CONFIG_TANQUES_PDF), con_columna_conca_visual=True))
-    elementos.append(tabla)
-    elementos.append(Spacer(1, 6 * mm))
-    elementos.append(Paragraph(f"<b>TOTAL STOCK CHOCOLATE: {_formato_entero_ar(suma_total)} kg</b>", estilo_total))
-
-    if concas_chocolate:
-        elementos.append(Spacer(1, 4 * mm))
-        elementos.append(Paragraph("<b>CONCAS CON CHOCOLATE DETECTADAS:</b>", estilo_sub))
-        elementos.append(Table([concas_chocolate], colWidths=[38 * mm] * len(concas_chocolate)))
 
     doc.build(elementos)
     buffer.seek(0)
