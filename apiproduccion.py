@@ -454,7 +454,7 @@ def borrar_planilla(planilla_id: int):
 
 
 # --- ENDPOINTS NIVELES TANQUE ---
-# Las rutas fijas (codigos, pdf/blanco) van antes que las de parametro ({relevamiento_id})
+# Las rutas fijas (codigos, ultimo, pdf/blanco, pdf/cantidad) van antes que las de parametro ({relevamiento_id})
 
 @app.get("/api/ntanque")
 def listar_relevamientos_tanques():
@@ -472,6 +472,15 @@ def listar_codigos_tanques():
         return {"ok": True, "datos": datos}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al consultar códigos: {str(e)}")
+
+
+@app.get("/api/ntanque/ultimo")
+def api_obtener_ultimo_relevamiento():
+    try:
+        data = nivelestanquemodelo.obtener_ultimo_relevamiento()
+        return {"status": "ok", "data": data}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/api/ntanque/pdf/blanco")
@@ -503,6 +512,14 @@ def pdf_cantidad_tanques(id_relevamiento: int):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al generar PDF: {str(e)}")
+
+
+@app.get("/api/ntanque/{relevamiento_id}")
+def obtener_relevamiento_tanque(relevamiento_id: int):
+    registro = nivelestanquemodelo.obtener_relevamiento_por_id(relevamiento_id)
+    if not registro:
+        raise HTTPException(status_code=404, detail="Relevamiento de tanques no encontrado")
+    return {"ok": True, "datos": registro}
 
 
 @app.get("/api/ntanque/{relevamiento_id}/pdf")
@@ -555,33 +572,6 @@ def borrar_relevamiento_tanque(id_relevamiento: int):
         return {"ok": True, "mensaje": "Relevamiento eliminado correctamente"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al borrar el relevamiento: {str(e)}")
-    
-@app.get("/api/ntanque/pdf/cantidad/{id_relevamiento}")
-def pdf_cantidad_tanques(id_relevamiento: int):
-    try:
-        relevamiento = nivelestanquemodelo.obtener_relevamiento_por_id(id_relevamiento)
-        if not relevamiento:
-            raise HTTPException(status_code=404, detail="Relevamiento no encontrado")
-
-        pdf_bytes = cantidadentanques.generar_pdf_cantidad(relevamiento)
-        return Response(
-            content=pdf_bytes,
-            media_type="application/pdf",
-            headers={
-                "Content-Disposition": f"inline; filename=cantidad_tanques_{id_relevamiento}.pdf"
-            }
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error al generar PDF: {str(e)}")
-@app.get("/api/ntanque/ultimo")
-def api_obtener_ultimo_relevamiento():
-    try:
-        data = nivelestanquemodelo.obtener_ultimo_relevamiento()
-        return {"status": "ok", "data": data}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
 
 
