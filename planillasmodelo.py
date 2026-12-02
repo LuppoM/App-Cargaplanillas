@@ -17,19 +17,47 @@ MAP_TALLERES = [
 ]
 
 
-def obtener_planillas(planta=None):
+def obtener_planillas(planta=None, limit=100, offset=0, buscar=None, fecha=None):
     with obtener_conexion() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            condiciones = []
+            params = []
+
             if planta:
-                sql = """
-                    SELECT * FROM planillas 
-                    WHERE LOWER(TRIM(planta)) = LOWER(TRIM(%s)) 
-                    ORDER BY fecha DESC, id DESC;
-                """
-                cur.execute(sql, (planta,))
-            else:
-                sql = "SELECT * FROM planillas ORDER BY fecha DESC, id DESC;"
-                cur.execute(sql)
+                condiciones.append("LOWER(TRIM(planta)) = LOWER(TRIM(%s))")
+                params.append(planta)
+
+            if fecha:
+                # Acepta YYYY-MM-DD (desde <input type="date">) y lo compara contra DD/MM/YYYY o YYYY-MM-DD
+                partes = str(fecha).strip().split("-")
+                if len(partes) == 3:
+                    fecha_dmy = f"{partes[2]}/{partes[1]}/{partes[0]}"
+                    condiciones.append("(TRIM(fecha) = %s OR TRIM(fecha) = %s)")
+                    params.extend([fecha, fecha_dmy])
+                else:
+                    condiciones.append("TRIM(fecha) = %s")
+                    params.append(fecha)
+
+            if buscar:
+                like_val = f"%{str(buscar).strip()}%"
+                condiciones.append("""(
+                    LOWER(codigo) LIKE LOWER(%s)
+                    OR LOWER(centro_trabajo) LIKE LOWER(%s)
+                    OR LOWER(turno) LIKE LOWER(%s)
+                    OR CAST(id AS TEXT) LIKE %s
+                )""")
+                params.extend([like_val, like_val, like_val, like_val])
+
+            where_sql = f"WHERE {' AND '.join(condiciones)}" if condiciones else ""
+            params.extend([int(limit), int(offset)])
+
+            sql = f"""
+                SELECT * FROM planillas
+                {where_sql}
+                ORDER BY id DESC
+                LIMIT %s OFFSET %s;
+            """
+            cur.execute(sql, tuple(params))
             return cur.fetchall()
 
 

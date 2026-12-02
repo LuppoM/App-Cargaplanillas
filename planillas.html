@@ -476,14 +476,14 @@
         const cantidad = parseFloat(valorIngresado) || 0;
         if (!teorico) return cantidad;
 
-        const uxb = parseFloat(teorico.uxb) || 0;
+        const uxb = parseFloat(teorico.uxb) || 1;
         const peso = (parseFloat(pesoPromUnid) > 0)
             ? parseFloat(pesoPromUnid)
             : (parseFloat(teorico.peso) || 0);
 
-        const pesoPorCaja = uxb * peso;
-        if (pesoPorCaja > 0 && uxb > 1) {
-            return cantidad * pesoPorCaja;
+        const pesoPorBulto = uxb * peso;
+        if (pesoPorBulto > 0) {
+            return cantidad * pesoPorBulto;
         }
 
         return cantidad;
@@ -954,25 +954,15 @@
         }
     }
 
+    let timerBusqueda = null;
+
     function aplicarFiltros() {
-        const textoBusqueda = document.getElementById('input-buscar').value.toLowerCase().trim();
-        const fechaBusqueda = document.getElementById('filtro-fecha').value;
-
-        const filas = document.querySelectorAll('#tbody-planillas tr');
-
-        filas.forEach(fila => {
-            const textoFila = fila.innerText.toLowerCase();
-            const coincideTexto = !textoBusqueda || textoFila.includes(textoBusqueda);
-            
-            const celdaFecha = fila.children[1] ? dmyAIso(fila.children[1].innerText) : '';
-            const coincideFecha = !fechaBusqueda || celdaFecha === fechaBusqueda;
-
-            if (coincideTexto && coincideFecha) {
-                fila.style.display = '';
-            } else {
-                fila.style.display = 'none';
-            }
-        });
+        clearTimeout(timerBusqueda);
+        timerBusqueda = setTimeout(() => {
+            paginaActual = 0;
+            idSeleccionado = null;
+            cargarPlanillas();
+        }, 250);
     }
 
     async function verDetenciones(id) {
