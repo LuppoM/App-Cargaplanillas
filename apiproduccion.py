@@ -356,15 +356,25 @@ def _normalizar_fecha_iso(valor) -> str:
 
 
 # --- ENDPOINTS PLANILLAS ---
-
 @app.get("/api/planillas")
-def listar_planillas(planta: Optional[str] = None):
+def listar_planillas(
+    planta: Optional[str] = None,
+    limit: int = 100,
+    offset: int = 0,
+    buscar: Optional[str] = None,
+    fecha: Optional[str] = None,
+):
     try:
-        registros = planillasmodelo.obtener_planillas(planta)
+        registros = planillasmodelo.obtener_planillas(
+            planta=planta,
+            limit=limit,
+            offset=offset,
+            buscar=buscar,
+            fecha=fecha,
+        )
         return {"ok": True, "datos": registros}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al consultar planillas: {str(e)}")
-
 
 @app.get("/api/planillas/pdf")
 def generar_pdf_planillas(
