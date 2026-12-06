@@ -541,25 +541,33 @@
         const teorico = obtenerTeoricoValido(item.codigo, item.centro_trabajo);
         const kgReales = calcularKgRealesDesdeInput(item.kg_cajas_reales, item.peso_promedio_unid_kg, teorico);
 
+        // KG/T puro de máquina (sin alterar por dotación, igual que la columna L del Excel)
         let kgTeorico = 0;
+        let dotTeorica = parseFloat(item.dotacion_teorica) || 0;
         if (teorico) {
             const peso = parseFloat(teorico.peso) || 0;
             const uxb = parseFloat(teorico.uxb) || 0;
             const bultosHora = parseFloat(teorico.bultos_hora) || 0;
             kgTeorico = uxb * peso * bultosHora * hsTrab;
-
-            const dotTeorica = parseFloat(item.dotacion_teorica) || 0;
-            const dotReal = (item.dotacion_real !== null && item.dotacion_real !== undefined && item.dotacion_real !== "")
-                ? (parseFloat(item.dotacion_real) || 0)
-                : dotTeorica;
-            if (dotTeorica > 0 && dotReal > 0) {
-                kgTeorico = kgTeorico * (dotReal / dotTeorica);
+            if (dotTeorica <= 0) {
+                dotTeorica = parseFloat(teorico.dotacion) || 0;
             }
         }
 
+        const dotReal = (item.dotacion_real !== null && item.dotacion_real !== undefined && item.dotacion_real !== "")
+            ? (parseFloat(item.dotacion_real) || 0)
+            : dotTeorica;
+
+        // Impacto de dotación medido en Horas-Hombre (HH x HR vs HH x FI) y Kg/HH
+        const hhReal = hsTrab * dotReal;
+        const hhTeorica = hsTrab * dotTeorica;
+        const kgPorHHReal = hhReal > 0 ? (kgReales / hhReal) : 0;
+        const kgPorHHTeorica = hhTeorica > 0 ? (kgTeorico / hhTeorica) : 0;
+
+        // Fórmulas exactas del Excel
         const eficRealPct = kgTeorico > 0 ? ((kgReales / kgTeorico) * 100) : 0;
-        const reprocesoPct = kgReales > 0 ? ((reprocesoKg / kgReales) * 100) : 0;
-        const decomisoPct = kgReales > 0 ? ((decomisoKg / kgReales) * 100) : 0;
+        const reprocesoPct = (reprocesoKg + kgReales) > 0 ? ((reprocesoKg / (reprocesoKg + kgReales)) * 100) : 0;
+        const decomisoPct = (decomisoKg + kgReales) > 0 ? ((decomisoKg / (decomisoKg + kgReales)) * 100) : 0;
         const scrapPct = kgReales > 0 ? ((scrapKg / kgReales) * 100) : 0;
 
         const ttDetencionesMin = (parseFloat(item.detencion_produccion) || 0) +
@@ -585,7 +593,13 @@
             reprocesoPct: reprocesoPct.toFixed(2),
             decomisoPct: decomisoPct.toFixed(2),
             scrapPct: scrapPct.toFixed(2),
-            incidenciaPct: incidenciaPct.toFixed(1)
+            incidenciaPct: incidenciaPct.toFixed(1),
+            dotTeorica,
+            dotReal,
+            hhReal: hhReal.toFixed(1),
+            hhTeorica: hhTeorica.toFixed(1),
+            kgPorHHReal: kgPorHHReal.toFixed(1),
+            kgPorHHTeorica: kgPorHHTeorica.toFixed(1)
         };
     }
 
@@ -596,10 +610,6 @@
         const decomisoKg = parseFloat(document.getElementById('decomiso_kg').value) || 0;
         const reprocesoKg = parseFloat(document.getElementById('reproceso_kg').value) || 0;
         const scrapKg = parseFloat(document.getElementById('scrap_flex_kg').value) || 0;
-
-        const dotTeorica = parseFloat(document.getElementById('dotacion_teorica').value) || 0;
-        const dotRealVal = document.getElementById('dotacion_real').value;
-        const dotReal = dotRealVal !== "" ? (parseFloat(dotRealVal) || 0) : dotTeorica;
 
         const codigo = document.getElementById('codigo').value.trim();
         const centroTrabajo = document.getElementById('centro_trabajo').value.trim();
@@ -613,15 +623,11 @@
             const uxb = parseFloat(teorico.uxb) || 0;
             const bultosHora = parseFloat(teorico.bultos_hora) || 0;
             kgTeorico = uxb * peso * bultosHora * hsTrab;
-
-            if (dotTeorica > 0 && dotReal > 0) {
-                kgTeorico = kgTeorico * (dotReal / dotTeorica);
-            }
         }
 
         const eficRealPct = kgTeorico > 0 ? ((kgReales / kgTeorico) * 100) : 0;
-        const decomisoPct = kgReales > 0 ? ((decomisoKg / kgReales) * 100) : 0;
-        const reprocesoPct = kgReales > 0 ? ((reprocesoKg / kgReales) * 100) : 0;
+        const decomisoPct = (decomisoKg + kgReales) > 0 ? ((decomisoKg / (decomisoKg + kgReales)) * 100) : 0;
+        const reprocesoPct = (reprocesoKg + kgReales) > 0 ? ((reprocesoKg / (reprocesoKg + kgReales)) * 100) : 0;
         const scrapPct = kgReales > 0 ? ((scrapKg / kgReales) * 100) : 0;
 
         const tiposDetencion = [
