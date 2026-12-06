@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import sqlite3
 from datetime import datetime
 from io import BytesIO
 from typing import Any, Dict, List, Optional
@@ -52,6 +54,43 @@ def _parse_fecha_dt(fecha_val: Any) -> Any:
     return s
 
 
+def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
+    """Si el endpoint pasa teoricos=[], intenta cargarlos desde el modelo o la BD."""
+    try:
+        import teoricosmodelo  # type: ignore
+
+        for fn_name in ("obtener_teoricos", "listar_teoricos", "get_teoricos", "obtener_todos"):
+            if hasattr(teoricosmodelo, fn_name):
+                res = getattr(teoricosmodelo, fn_name)()
+                if isinstance(res, list) and res:
+                    return res
+                if isinstance(res, dict) and isinstance(res.get("datos"), list):
+                    return res["datos"]
+    except Exception:
+        pass
+
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    for fname in os.listdir(base_dir):
+        if fname.endswith((".db", ".sqlite", ".sqlite3")):
+            db_path = os.path.join(base_dir, fname)
+            try:
+                conn = sqlite3.connect(db_path)
+                conn.row_factory = sqlite3.Row
+                cur = conn.cursor()
+                cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%teorico%'")
+                tbl = cur.fetchone()
+                if tbl:
+                    cur.execute(f"SELECT * FROM {tbl[0]}")
+                    rows = [dict(r) for r in cur.fetchall()]
+                    conn.close()
+                    if rows:
+                        return rows
+                conn.close()
+            except Exception:
+                pass
+    return []
+
+
 def _buscar_teorico(
     teoricos: Optional[List[Dict[str, Any]]],
     codigo: Any,
@@ -65,7 +104,7 @@ def _buscar_teorico(
     if sec:
         for t in teoricos:
             cod_m = str(t.get("codigo") or "").strip().lower() == cod
-            sec_t = str(t.get("centro_trabajo") or t.get("sector") or "").strip().lower()
+            sec_t = str(t.get("centro_trabajo") or t.get("sector") or t.get("linea") or "").strip().lower()
             if cod_m and sec_t == sec:
                 return t
 
@@ -82,6 +121,9 @@ def generar_pdf_informe_planillas(
     planta: Optional[str] = None,
     teoricos: Optional[List[Dict[str, Any]]] = None,
 ) -> BytesIO:
+    if not teoricos:
+        teoricos = _cargar_teoricos_respaldo()
+
     wb = openpyxl.Workbook()
 
     ws_graf = wb.active
@@ -206,7 +248,7 @@ def generar_pdf_informe_planillas(
         ct_flex = 0.0
 
         if teorico:
-            descripcion = str(teorico.get("descripcion") or "").strip()
+            descripcion = str(teorico.get("descripcion") or teorico.get("producto") or "").strip()
             marca = str(teorico.get("marca") or "Palmesano").strip()
             uxb = float(teorico.get("uxb") or 0)
             peso_t = float(teorico.get("peso") or 0)
@@ -289,7 +331,7 @@ def generar_pdf_informe_planillas(
 
     end_row = max(start_row, start_row + len(registros_ord) - 1)
 
-    # Fila 2: Subtotales dinámicos (exactamente como informe diario.xlsx)
+    # Fila 2: Subtotales dinámicos
     ws_tabla.cell(row=2, column=4, value=f"=SUBTOTAL(9,D{start_row}:D{end_row})*60").number_format = "#,##0"
     for col_sum in (11, 12, 13, 15, 17, 20, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40):
         col_let = get_column_letter(col_sum)
@@ -416,12 +458,10 @@ def generar_pdf_informe_planillas(
     ws_deten.column_dimensions["D"].width = 75
 
     # =========================================================================
-    # HOJA 1: GRAFICOS (Exactamente los 3 gráficos globales de informe diario.xlsx)
+    # HOJA 1: GRAFICOS (Idéntico a informe diario.xlsx)
     # =========================================================================
     ws_graf.views.sheetView[0].showGridLines = True
 
-    # Celdas auxiliares fuera del área visual (filas 40..44) vinculadas dinámicamente a TABLA
-    # para que los gráficos muestren exactamente las categorías y valores de tu Excel
     categorias_pct = [
         ("% EFICIENCIA", "=TABLA!N2"),
         ("% REPROCESO", "=TABLA!P2"),
@@ -429,11 +469,11 @@ def generar_pdf_informe_planillas(
         ("% DESVIO DE PESO", "=TABLA!U2"),
         ("% DE SCRAP", "=TABLA!X2"),
     ]
-    for idx_m, (lbl_m, formula_m) in enumerate(categorias_pct, start=40):
-        ws_graf.cell(row=idx_m, column=1, value=lbl_m).font = Font(color="FFFFFF", size=1)
-        c_val = ws_graf.cell(row=idx_m, column=2, value=formula_m)
+    for idx_m, (lbl_m, formula_m) in enumerate(categorias_pct, start=1):
+        ws_graf.cell(row=idx_m, column=15, value=lbl_m).font = Font(color="FFFFFF", size=8)
+        c_val = ws_graf.cell(row=idx_m, column=16, value=formula_m)
         c_val.number_format = "0.0%"
-        c_val.font = Font(color="FFFFFF", size=1)
+        c_val.font = Font(color="FFFFFF", size=8)
 
     categorias_kg = [
         ("Produccion KG", "=TABLA!M2"),
@@ -442,11 +482,11 @@ def generar_pdf_informe_planillas(
         ("KG Desvio Peso", "=TABLA!T2"),
         ("Scrap KG", "=TABLA!V2"),
     ]
-    for idx_k, (lbl_k, formula_k) in enumerate(categorias_kg, start=40):
-        ws_graf.cell(row=idx_k, column=4, value=lbl_k).font = Font(color="FFFFFF", size=1)
-        c_val = ws_graf.cell(row=idx_k, column=5, value=formula_k)
+    for idx_k, (lbl_k, formula_k) in enumerate(categorias_kg, start=7):
+        ws_graf.cell(row=idx_k, column=15, value=lbl_k).font = Font(color="FFFFFF", size=8)
+        c_val = ws_graf.cell(row=idx_k, column=16, value=formula_k)
         c_val.number_format = "#,##0.00"
-        c_val.font = Font(color="FFFFFF", size=1)
+        c_val.font = Font(color="FFFFFF", size=8)
 
     def _estilizar_grafico_barras(
         chart: BarChart,
@@ -456,7 +496,7 @@ def generar_pdf_informe_planillas(
         num_fmt: str,
         y_min: Optional[float] = None,
         y_max: Optional[float] = None,
-        gap_width: int = 150,
+        gap_width: int = 219,
     ) -> None:
         chart.type = "col"
         chart.style = 2
@@ -474,9 +514,14 @@ def generar_pdf_informe_planillas(
         if y_max is not None:
             chart.y_axis.scaling.max = y_max
 
-        chart.dataLabels = DataLabelList()
-        chart.dataLabels.showVal = True
-        chart.dataLabels.numFmt = num_fmt
+        dl = DataLabelList()
+        dl.showVal = True
+        dl.showCatName = False
+        dl.showSerName = False
+        dl.showPercent = False
+        dl.showLegendKey = False
+        dl.numFmt = num_fmt
+        chart.dataLabels = dl
 
         if chart.series:
             chart.series[0].graphicalProperties.solidFill = "5B9BD5"
@@ -484,8 +529,8 @@ def generar_pdf_informe_planillas(
 
     # 1. Gráfico arriba a la izquierda: INDICADORES PRODUCTIVOS
     chart_ind_pct = BarChart()
-    data_pct = Reference(ws_graf, min_col=2, min_row=40, max_row=44)
-    cats_pct = Reference(ws_graf, min_col=1, min_row=40, max_row=44)
+    data_pct = Reference(ws_graf, min_col=16, min_row=1, max_row=5)
+    cats_pct = Reference(ws_graf, min_col=15, min_row=1, max_row=5)
     chart_ind_pct.add_data(data_pct, titles_from_data=False)
     chart_ind_pct.set_categories(cats_pct)
     _estilizar_grafico_barras(
@@ -496,14 +541,14 @@ def generar_pdf_informe_planillas(
         num_fmt="0.0%",
         y_min=0.0,
         y_max=1.2,
-        gap_width=180,
+        gap_width=219,
     )
     ws_graf.add_chart(chart_ind_pct, "A1")
 
     # 2. Gráfico arriba a la derecha: INDICADORES PRODUCTIVOS POR KG
     chart_ind_kg = BarChart()
-    data_kg = Reference(ws_graf, min_col=5, min_row=40, max_row=44)
-    cats_kg = Reference(ws_graf, min_col=4, min_row=40, max_row=44)
+    data_kg = Reference(ws_graf, min_col=16, min_row=7, max_row=11)
+    cats_kg = Reference(ws_graf, min_col=15, min_row=7, max_row=11)
     chart_ind_kg.add_data(data_kg, titles_from_data=False)
     chart_ind_kg.set_categories(cats_kg)
     _estilizar_grafico_barras(
@@ -513,11 +558,11 @@ def generar_pdf_informe_planillas(
         alto=9.5,
         num_fmt="#,##0.00",
         y_min=0.0,
-        gap_width=180,
+        gap_width=219,
     )
     ws_graf.add_chart(chart_ind_kg, "J1")
 
-    # 3. Gráfico abajo a la izquierda: DETENCIONES (Y1:AK1 contra encabezados Y3:AK3)
+    # 3. Gráfico abajo a la izquierda: DETENCIONES
     chart_det = BarChart()
     data_det = Reference(ws_tabla, min_col=25, max_col=37, min_row=1, max_row=1)
     cats_det = Reference(ws_tabla, min_col=25, max_col=37, min_row=3, max_row=3)
@@ -530,7 +575,8 @@ def generar_pdf_informe_planillas(
         alto=9.5,
         num_fmt="0.00%",
         y_min=0.0,
-        gap_width=260,
+        y_max=0.03,
+        gap_width=219,
     )
     ws_graf.add_chart(chart_det, "A20")
 
