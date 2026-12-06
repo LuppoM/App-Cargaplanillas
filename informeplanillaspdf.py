@@ -6,22 +6,23 @@ from typing import Any, Dict, List, Optional
 
 import openpyxl
 from openpyxl.chart import BarChart, Reference
+from openpyxl.chart.label import DataLabelList
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
 DETENCIONES_INFO = [
-    ("detencion_mecanico", "Mecánico", 1, "Detención de la producción causada por fallas mecánicas o necesidad de ajustes en los equipos."),
-    ("detencion_electrico", "Eléctrico", 2, "Parada provocada por problemas eléctricos o electrónicos en los equipos."),
-    ("detencion_produccion", "Producción", 3, "Interrupción debida a errores operativos, relevos o fallas en la ejecución de tareas."),
-    ("detencion_programacion", "Programación", 4, "Detención para realizar cambios de producto, set-up o ajustes de parámetros."),
-    ("detencion_calidad", "Calidad", 5, "Parada causada por detección de productos, insumos o procesos fuera de estándar."),
-    ("detencion_limpieza", "Limpieza", 6, "Tiempo destinado a limpiar y preparar la línea o área de trabajo."),
-    ("detencion_desarrollo", "Desarrollo", 7, "Detención provocada por falta de información técnica o recetas incompletas."),
-    ("detencion_abastecimiento", "Abastecimiento", 8, "Parada causada por falta de materia prima o insumos necesarios."),
-    ("detencion_suministro", "Suministro", 9, "Detención debido a fallas en servicios esenciales (energía, agua, aire comprimido, vapor)."),
-    ("detencion_alistamiento", "Alistamiento", 10, "Parada para preparar la línea o equipos antes del arranque de producción."),
-    ("detencion_rrhh", "RRHH", 11, "Interrupción de la producción por actividades del personal, capacitaciones o reuniones."),
+    ("detencion_mecanico", "Mecánico", 1, "Detención de la producción causada por fallas mecánicas o necesidad de ajustes en los equipos, para garantizar su funcionamiento correcto y prevenir defectos en el producto."),
+    ("detencion_electrico", "Eléctrico", 2, "Parada provocada por problemas eléctricos o electrónicos en los equipos que interrumpen el proceso de manera segura y requieren reparación o ajuste."),
+    ("detencion_produccion", "Producción", 3, "Interrupción debida a errores operativos o fallas en la ejecución de tareas que afectan la continuidad del proceso productivo."),
+    ("detencion_programacion", "Programación", 4, "Detención para realizar cambios de producto, ajustes de parámetros o configuraciones de la línea, asegurando que el nuevo producto cumpla con los estándares de calidad."),
+    ("detencion_calidad", "Calidad", 5, "Parada causada por detección de productos, insumos o procesos que no cumplen con los criterios de calidad, evitando producción defectuosa."),
+    ("detencion_limpieza", "Limpieza", 6, "Tiempo destinado a limpiar y preparar la línea o área de trabajo, ya sea por cambio de turno o finalización de producción, garantizando higiene y seguridad."),
+    ("detencion_desarrollo", "Desarrollo", 7, "Detención provocada por falta de información técnica, recetas incompletas o estructura del producto no definida, que impide fabricar correctamente."),
+    ("detencion_abastecimiento", "Abastecimiento", 8, "Parada causada por falta de materia prima o insumos necesarios para continuar la producción según lo programado."),
+    ("detencion_suministro", "Suministro", 9, "Detención debido a fallas en servicios esenciales como energía, agua, aire comprimido o vapor, que afectan la operación de equipos y procesos."),
+    ("detencion_alistamiento", "Alistamiento", 10, "Parada para preparar la línea o equipos antes del arranque de producción, asegurando que todo esté listo para operar de manera eficiente."),
+    ("detencion_rrhh", "RRHH", 11, "Interrupción de la producción por actividades del personal, como capacitaciones, auditorías o reuniones programadas que requieren su participación."),
     ("detencion_refrigerio", "Refrigerio", 12, "Tiempo destinado a refrigerio del personal."),
 ]
 
@@ -115,7 +116,7 @@ def generar_pdf_informe_planillas(
     )
 
     # =========================================================================
-    # HOJA: TABLA (43 columnas A..AQ igual a informe diario.xlsx)
+    # HOJA 2: TABLA (43 columnas A..AQ igual a informe diario.xlsx)
     # =========================================================================
     headers_tabla = [
         "Mes",                      # A (1)
@@ -135,13 +136,13 @@ def generar_pdf_informe_planillas(
         "Reproceso KG",             # O (15)
         "% Reproceso",              # P (16)
         "Decomiso KG",              # Q (17)
-        "% Decomiso",               # R (18)
+        "%2",                       # R (18) -> % Decomiso
         "Peso Promedio",            # S (19)
         "KG Desvio Peso",           # T (20)
-        "% Desvio",                 # U (21)
+        "%3",                       # U (21) -> % Desvio Peso
         "Scrap KG",                 # V (22)
         "CT de Flex KG",            # W (23)
-        "% Scrap",                  # X (24)
+        "%4",                       # X (24) -> % Scrap
         "Producción",               # Y (25)
         "Refrigerio",               # Z (26)
         "Mecánico",                 # AA (27)
@@ -247,13 +248,13 @@ def generar_pdf_informe_planillas(
             repro_kg,                                                     # O: Reproceso KG
             f"=IF((O{r}+M{r})>0, O{r}/(O{r}+M{r}), 0)",                   # P: % Reproceso
             deco_kg,                                                      # Q: Decomiso KG
-            f"=IF((Q{r}+M{r})>0, Q{r}/(Q{r}+M{r}), 0)",                   # R: % Decomiso
+            f"=IF((Q{r}+M{r})>0, Q{r}/(Q{r}+M{r}), 0)",                   # R: %2 (% Decomiso)
             peso_prom if peso_prom > 0 else "N/D",                        # S: Peso Promedio
             desvio_peso,                                                  # T: KG Desvio Peso
-            f'=IF(ISNUMBER(T{r}), IF(M{r}>0, T{r}/M{r}, 0), 0)',          # U: % Desvio
+            f'=IF(ISNUMBER(T{r}), IF(M{r}>0, T{r}/M{r}, 0), 0)',          # U: %3 (% Desvio Peso)
             scrap_kg,                                                     # V: Scrap KG
             ct_flex,                                                      # W: CT de Flex KG
-            f"=IF((V{r}+W{r})>0, V{r}/(V{r}+W{r}), 0)",                   # X: % Scrap
+            f"=IF((V{r}+W{r})>0, V{r}/(V{r}+W{r}), 0)",                   # X: %4 (% Scrap)
             *deten_vals,                                                  # Y..AJ: 12 detenciones
             f"=SUM(Y{r}:AJ{r})",                                          # AK: Total Deten
             f"=IF(D{r}>0, AK{r}/(D{r}*60), 0)",                           # AL: % In
@@ -288,17 +289,18 @@ def generar_pdf_informe_planillas(
 
     end_row = max(start_row, start_row + len(registros_ord) - 1)
 
-    # Fila 2: Subtotales dinámicos
+    # Fila 2: Subtotales dinámicos (exactamente como informe diario.xlsx)
     ws_tabla.cell(row=2, column=4, value=f"=SUBTOTAL(9,D{start_row}:D{end_row})*60").number_format = "#,##0"
-    for col_sum in (11, 12, 13, 15, 17, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40):
+    for col_sum in (11, 12, 13, 15, 17, 20, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40):
         col_let = get_column_letter(col_sum)
         cell_s = ws_tabla.cell(row=2, column=col_sum, value=f"=SUBTOTAL(9,{col_let}{start_row}:{col_let}{end_row})")
-        cell_s.number_format = "#,##0.0" if col_sum in (11, 12, 13, 15, 17, 22, 23, 39, 40) else "#,##0"
+        cell_s.number_format = "#,##0.00" if col_sum in (11, 12, 13, 15, 17, 20, 22, 23, 39, 40) else "#,##0"
 
     ws_tabla.cell(row=2, column=14, value="=IF(L2>0, M2/L2, 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=16, value="=IF((O2+M2)>0, O2/(O2+M2), 0)").number_format = "0.00%"
-    ws_tabla.cell(row=2, column=18, value="=IF((Q2+M2)>0, Q2/(Q2+M2), 0)").number_format = "0.00%"
-    ws_tabla.cell(row=2, column=24, value="=IF((V2+W2)>0, V2/(V2+W2), 0)").number_format = "0.00%"
+    ws_tabla.cell(row=2, column=16, value="=IF((O2+M2)>0, O2/(O2+M2), 0)").number_format = "0.0%"
+    ws_tabla.cell(row=2, column=18, value="=IF((Q2+M2)>0, Q2/(Q2+M2), 0)").number_format = "0.0%"
+    ws_tabla.cell(row=2, column=21, value="=IF(M2>0, T2/M2, 0)").number_format = "0.0%"
+    ws_tabla.cell(row=2, column=24, value="=IF((V2+W2)>0, V2/(V2+W2), 0)").number_format = "0.0%"
     ws_tabla.cell(row=2, column=38, value="=IF(D2>0, AK2/D2, 0)").number_format = "0.0%"
     ws_tabla.cell(row=2, column=41, value=f"=SUBTOTAL(9,AO{start_row}:AO{end_row})").number_format = "#,##0"
 
@@ -331,7 +333,7 @@ def generar_pdf_informe_planillas(
         ws_tabla.cell(row=1, column=c_hh).fill = fill_top_pct
 
     if registros_ord:
-        tab = Table(displayName="TablaProduccion", ref=f"A3:AQ{end_row}")
+        tab = Table(displayName="Tabla4", ref=f"A3:AQ{end_row}")
         style = TableStyleInfo(
             name="TableStyleMedium2",
             showFirstColumn=False,
@@ -354,7 +356,7 @@ def generar_pdf_informe_planillas(
         ws_tabla.column_dimensions[col_l].width = anchos_tabla.get(col_i, 13)
 
     # =========================================================================
-    # HOJA: DETENCIONES (Catálogo arriba + Registros detallados abajo)
+    # HOJA 3: DETENCIONES (Catálogo arriba + Registros detallados abajo)
     # =========================================================================
     ws_deten.cell(row=1, column=1, value="ID").font = font_header
     ws_deten.cell(row=1, column=1).fill = fill_header
@@ -374,8 +376,8 @@ def generar_pdf_informe_planillas(
         c_id.border = border_cell
         c_desc.border = border_cell
 
-    row_hdr_det = 16
-    headers_det = ["Nº de registro", "Centro de trabajo", "taller", "Minutos", "Descripción detención"]
+    row_hdr_det = 20
+    headers_det = ["Nº de registro", "Centro de trabajo", "taller", "Descripción detención"]
     for c_i, h_txt in enumerate(headers_det, start=1):
         c = ws_deten.cell(row=row_hdr_det, column=c_i, value=h_txt)
         c.font = font_header
@@ -400,105 +402,137 @@ def generar_pdf_informe_planillas(
             mins = float(reg.get(col_key) or 0)
             if mins > 0:
                 obs_final = obs_por_taller.get(nombre_t.lower(), "") or nombre_t.upper()
-                vals_d = [reg_id, centro, id_t, mins, obs_final]
+                vals_d = [reg_id, centro, id_t, obs_final]
                 for c_i, v_d in enumerate(vals_d, start=1):
                     cell_d = ws_deten.cell(row=curr_det_row, column=c_i, value=v_d)
                     cell_d.font = font_regular
                     cell_d.border = border_cell
-                    cell_d.alignment = align_center if c_i in (1, 3) else (align_right if c_i == 4 else align_left)
+                    cell_d.alignment = align_center if c_i in (1, 3) else align_left
                 curr_det_row += 1
 
     ws_deten.column_dimensions["A"].width = 16
     ws_deten.column_dimensions["B"].width = 28
     ws_deten.column_dimensions["C"].width = 12
-    ws_deten.column_dimensions["D"].width = 12
-    ws_deten.column_dimensions["E"].width = 75
+    ws_deten.column_dimensions["D"].width = 75
 
     # =========================================================================
-    # HOJA: GRAFICOS (Resumen por Línea + Gráficos nativos de Excel)
+    # HOJA 1: GRAFICOS (Exactamente los 3 gráficos globales de informe diario.xlsx)
     # =========================================================================
-    planta_lbl = planta.strip().upper() if planta and planta.strip() else "TODAS LAS PLANTAS"
-    ws_graf["A1"] = f"INFORME DIARIO DE PRODUCCIÓN · {planta_lbl}"
-    ws_graf["A1"].font = Font(name="Calibri", size=14, bold=True, color="1B365D")
-    ws_graf["A2"] = f"Período: {fecha_desde} al {fecha_hasta} | Registros: {len(registros_ord)}"
-    ws_graf["A2"].font = Font(name="Calibri", size=10, italic=True, color="475569")
+    ws_graf.views.sheetView[0].showGridLines = True
 
-    resumen_lineas: Dict[str, Dict[str, float]] = {}
-    for r_idx in range(start_row, start_row + len(registros_ord)):
-        ln = str(ws_tabla.cell(row=r_idx, column=5).value or "Sin Línea")
-        hs = float(ws_tabla.cell(row=r_idx, column=4).value or 0)
-        kg_t = float(ws_tabla.cell(row=r_idx, column=12).value or 0)
-        kg_p = float(ws_tabla.cell(row=r_idx, column=13).value or 0)
-        rep = float(ws_tabla.cell(row=r_idx, column=15).value or 0)
-        dec = float(ws_tabla.cell(row=r_idx, column=17).value or 0)
-        det_m = sum(float(ws_tabla.cell(row=r_idx, column=c_d).value or 0) for c_d in range(25, 37))
+    # Celdas auxiliares fuera del área visual (filas 40..44) vinculadas dinámicamente a TABLA
+    # para que los gráficos muestren exactamente las categorías y valores de tu Excel
+    categorias_pct = [
+        ("% EFICIENCIA", "=TABLA!N2"),
+        ("% REPROCESO", "=TABLA!P2"),
+        ("% DECOMISO", "=TABLA!R2"),
+        ("% DESVIO DE PESO", "=TABLA!U2"),
+        ("% DE SCRAP", "=TABLA!X2"),
+    ]
+    for idx_m, (lbl_m, formula_m) in enumerate(categorias_pct, start=40):
+        ws_graf.cell(row=idx_m, column=1, value=lbl_m).font = Font(color="FFFFFF", size=1)
+        c_val = ws_graf.cell(row=idx_m, column=2, value=formula_m)
+        c_val.number_format = "0.0%"
+        c_val.font = Font(color="FFFFFF", size=1)
 
-        if ln not in resumen_lineas:
-            resumen_lineas[ln] = {"hs": 0.0, "kg_t": 0.0, "kg_p": 0.0, "rep": 0.0, "dec": 0.0, "det": 0.0}
-        resumen_lineas[ln]["hs"] += hs
-        resumen_lineas[ln]["kg_t"] += kg_t
-        resumen_lineas[ln]["kg_p"] += kg_p
-        resumen_lineas[ln]["rep"] += rep
-        resumen_lineas[ln]["dec"] += dec
-        resumen_lineas[ln]["det"] += det_m
+    categorias_kg = [
+        ("Produccion KG", "=TABLA!M2"),
+        ("Reproceso KG", "=TABLA!O2"),
+        ("Decomiso KG", "=TABLA!Q2"),
+        ("KG Desvio Peso", "=TABLA!T2"),
+        ("Scrap KG", "=TABLA!V2"),
+    ]
+    for idx_k, (lbl_k, formula_k) in enumerate(categorias_kg, start=40):
+        ws_graf.cell(row=idx_k, column=4, value=lbl_k).font = Font(color="FFFFFF", size=1)
+        c_val = ws_graf.cell(row=idx_k, column=5, value=formula_k)
+        c_val.number_format = "#,##0.00"
+        c_val.font = Font(color="FFFFFF", size=1)
 
-    headers_res_g = ["Línea", "Prod. KG", "KG/T", "% EFICIENCIA", "% REPROCESO", "% DECOMISO", "% INCIDENCIA"]
-    for c_i, h_g in enumerate(headers_res_g, start=1):
-        cg = ws_graf.cell(row=4, column=c_i, value=h_g)
-        cg.font = font_header
-        cg.fill = fill_header
-        cg.alignment = align_center
-        cg.border = border_cell
+    def _estilizar_grafico_barras(
+        chart: BarChart,
+        titulo: str,
+        ancho: float,
+        alto: float,
+        num_fmt: str,
+        y_min: Optional[float] = None,
+        y_max: Optional[float] = None,
+        gap_width: int = 150,
+    ) -> None:
+        chart.type = "col"
+        chart.style = 2
+        chart.title = titulo
+        chart.legend = None
+        chart.width = ancho
+        chart.height = alto
+        chart.gapWidth = gap_width
+        chart.y_axis.number_format = num_fmt
+        chart.y_axis.majorGridlines = openpyxl.chart.axis.ChartLines()
+        chart.x_axis.delete = False
+        chart.y_axis.delete = False
+        if y_min is not None:
+            chart.y_axis.scaling.min = y_min
+        if y_max is not None:
+            chart.y_axis.scaling.max = y_max
 
-    lineas_ordenadas = sorted(resumen_lineas.keys())
-    for idx_l, ln in enumerate(lineas_ordenadas, start=5):
-        d = resumen_lineas[ln]
-        efic = (d["kg_p"] / d["kg_t"]) if d["kg_t"] > 0 else 0.0
-        repro = (d["rep"] / (d["rep"] + d["kg_p"])) if (d["rep"] + d["kg_p"]) > 0 else 0.0
-        deco = (d["dec"] / (d["dec"] + d["kg_p"])) if (d["dec"] + d["kg_p"]) > 0 else 0.0
-        incid = (d["det"] / (d["hs"] * 60.0)) if d["hs"] > 0 else 0.0
+        chart.dataLabels = DataLabelList()
+        chart.dataLabels.showVal = True
+        chart.dataLabels.numFmt = num_fmt
 
-        vals_g = [ln, round(d["kg_p"], 1), round(d["kg_t"], 1), efic, repro, deco, incid]
-        for c_i, vg in enumerate(vals_g, start=1):
-            cell_g = ws_graf.cell(row=idx_l, column=c_i, value=vg)
-            cell_g.font = font_regular
-            cell_g.border = border_cell
-            if c_i == 1:
-                cell_g.alignment = align_left
-            elif c_i in (2, 3):
-                cell_g.number_format = "#,##0.0"
-                cell_g.alignment = align_right
-            else:
-                cell_g.number_format = "0.0%"
-                cell_g.alignment = align_right
+        if chart.series:
+            chart.series[0].graphicalProperties.solidFill = "5B9BD5"
+            chart.series[0].graphicalProperties.line.solidFill = "5B9BD5"
 
-    if lineas_ordenadas:
-        max_r_graf = 4 + len(lineas_ordenadas)
-        cats = Reference(ws_graf, min_col=1, min_row=5, max_row=max_r_graf)
+    # 1. Gráfico arriba a la izquierda: INDICADORES PRODUCTIVOS
+    chart_ind_pct = BarChart()
+    data_pct = Reference(ws_graf, min_col=2, min_row=40, max_row=44)
+    cats_pct = Reference(ws_graf, min_col=1, min_row=40, max_row=44)
+    chart_ind_pct.add_data(data_pct, titles_from_data=False)
+    chart_ind_pct.set_categories(cats_pct)
+    _estilizar_grafico_barras(
+        chart_ind_pct,
+        titulo="INDICADORES PRODUCTIVOS",
+        ancho=16.5,
+        alto=9.5,
+        num_fmt="0.0%",
+        y_min=0.0,
+        y_max=1.2,
+        gap_width=180,
+    )
+    ws_graf.add_chart(chart_ind_pct, "A1")
 
-        configs_charts = [
-            (4, "% EFICIENCIA POR LÍNEA", "I4"),
-            (5, "% REPROCESO POR LÍNEA", "Q4"),
-            (6, "% DECOMISO POR LÍNEA", "I20"),
-            (7, "% INCIDENCIA DETENCIONES POR LÍNEA", "Q20"),
-        ]
-        for col_metrica, titulo_c, celda_destino in configs_charts:
-            chart = BarChart()
-            chart.type = "col"
-            chart.style = 10
-            chart.title = titulo_c
-            chart.y_axis.number_format = "0%"
-            chart.legend = None
-            chart.width = 14
-            chart.height = 7.5
-            data_ref = Reference(ws_graf, min_col=col_metrica, min_row=4, max_row=max_r_graf)
-            chart.add_data(data_ref, titles_from_data=True)
-            chart.set_categories(cats)
-            ws_graf.add_chart(chart, celda_destino)
+    # 2. Gráfico arriba a la derecha: INDICADORES PRODUCTIVOS POR KG
+    chart_ind_kg = BarChart()
+    data_kg = Reference(ws_graf, min_col=5, min_row=40, max_row=44)
+    cats_kg = Reference(ws_graf, min_col=4, min_row=40, max_row=44)
+    chart_ind_kg.add_data(data_kg, titles_from_data=False)
+    chart_ind_kg.set_categories(cats_kg)
+    _estilizar_grafico_barras(
+        chart_ind_kg,
+        titulo="INDICADORES PRODUCTIVOS POR KG",
+        ancho=16.5,
+        alto=9.5,
+        num_fmt="#,##0.00",
+        y_min=0.0,
+        gap_width=180,
+    )
+    ws_graf.add_chart(chart_ind_kg, "J1")
 
-    ws_graf.column_dimensions["A"].width = 24
-    for col_g in ("B", "C", "D", "E", "F", "G"):
-        ws_graf.column_dimensions[col_g].width = 14
+    # 3. Gráfico abajo a la izquierda: DETENCIONES (Y1:AK1 contra encabezados Y3:AK3)
+    chart_det = BarChart()
+    data_det = Reference(ws_tabla, min_col=25, max_col=37, min_row=1, max_row=1)
+    cats_det = Reference(ws_tabla, min_col=25, max_col=37, min_row=3, max_row=3)
+    chart_det.add_data(data_det, from_rows=True, titles_from_data=False)
+    chart_det.set_categories(cats_det)
+    _estilizar_grafico_barras(
+        chart_det,
+        titulo="DETENCIONES",
+        ancho=16.5,
+        alto=9.5,
+        num_fmt="0.00%",
+        y_min=0.0,
+        gap_width=260,
+    )
+    ws_graf.add_chart(chart_det, "A20")
 
     output = BytesIO()
     wb.save(output)
