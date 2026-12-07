@@ -386,15 +386,26 @@ def generar_pdf_planillas(
         f_desde = _normalizar_fecha_iso(fecha_desde)
         f_hasta = _normalizar_fecha_iso(fecha_hasta)
 
-        registros = planillasmodelo.obtener_planillas(planta)
+        # Normalizamos planta en minúscula si tu BD guarda 'chocolate' / 'golosinas'
+        planta_norm = planta.strip().lower() if planta else None
+        registros = planillasmodelo.obtener_planillas(planta_norm)
+
+        # Respaldo por si en la BD está con mayúscula inicial ('Chocolate')
+        if not registros and planta:
+            registros = planillasmodelo.obtener_planillas(planta.strip())
+
         filtrados = [
             r for r in registros
             if f_desde <= _normalizar_fecha_iso(r.get("fecha")) <= f_hasta
         ]
 
         teoricos = []
-        if "teoricosmodelo" in globals() and hasattr(teoricosmodelo, "obtener_teoricos"):
+        if "obtener_teoricos" in globals() and callable(globals()["obtener_teoricos"]):
+            teoricos = globals()["obtener_teoricos"]()
+        elif "teoricosmodelo" in globals() and hasattr(teoricosmodelo, "obtener_teoricos"):
             teoricos = teoricosmodelo.obtener_teoricos()
+        elif "planillasmodelo" in globals() and hasattr(planillasmodelo, "obtener_teoricos"):
+            teoricos = planillasmodelo.obtener_teoricos()
 
         pdf_buffer = informeplanillaspdf.generar_pdf_informe_planillas(
             registros=filtrados,

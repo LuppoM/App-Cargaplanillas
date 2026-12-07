@@ -55,20 +55,77 @@ def _parse_fecha_dt(fecha_val: Any) -> Any:
 
 
 def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
-    """Si el endpoint pasa teoricos=[], intenta cargarlos desde el modelo o la BD."""
-    try:
-        import teoricosmodelo  # type: ignore
+    """Si el endpoint pasa teoricos=[], intenta cargarlos desde modelos, PostgreSQL o SQLite."""
+    # 1. Intentar importar módulos comunes del proyecto
+    for mod_name in ("teoricosmodelo", "planillasmodelo", "modelos", "database", "db"):
+        try:
+            mod = __import__(mod_name)
+            for fn_name in (
+                "obtener_teoricos",
+                "listar_teoricos",
+                "get_teoricos",
+                "obtener_todos_teoricos",
+                "obtener_todos",
+            ):
+                if hasattr(mod, fn_name):
+                    res = getattr(mod, fn_name)()
+                    if isinstance(res, list) and res:
+                        return res
+                    if isinstance(res, dict) and isinstance(res.get("datos"), list) and res["datos"]:
+                        return res["datos"]
+        except Exception:
+            pass
 
-        for fn_name in ("obtener_teoricos", "listar_teoricos", "get_teoricos", "obtener_todos"):
-            if hasattr(teoricosmodelo, fn_name):
-                res = getattr(teoricosmodelo, fn_name)()
-                if isinstance(res, list) and res:
-                    return res
-                if isinstance(res, dict) and isinstance(res.get("datos"), list):
-                    return res["datos"]
-    except Exception:
-        pass
+    # 2. Intentar consultar directo en PostgreSQL (Render / DATABASE_URL)
+    db_url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
+    if db_url:
+        if db_url.startswith("postgres://"):
+            db_url = db_url.replace("postgres://", "postgresql://", 1)
 
+        # Opción A: psycopg2
+        try:
+            import psycopg2  # type: ignore
+            from psycopg2.extras import RealDictCursor  # type: ignore
+
+            conn = psycopg2.connect(db_url)
+            try:
+                with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    cur.execute(
+                        "SELECT table_name FROM information_schema.tables "
+                        "WHERE table_schema = 'public' AND table_name ILIKE '%teorico%'"
+                    )
+                    tbl = cur.fetchone()
+                    if tbl and tbl.get("table_name"):
+                        cur.execute(f'SELECT * FROM "{tbl["table_name"]}"')
+                        rows = [dict(r) for r in cur.fetchall()]
+                        if rows:
+                            return rows
+            finally:
+                conn.close()
+        except Exception:
+            pass
+
+        # Opción B: psycopg (v3)
+        try:
+            import psycopg  # type: ignore
+            from psycopg.rows import dict_row  # type: ignore
+
+            with psycopg.connect(db_url, row_factory=dict_row) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT table_name FROM information_schema.tables "
+                        "WHERE table_schema = 'public' AND table_name ILIKE '%teorico%'"
+                    )
+                    tbl = cur.fetchone()
+                    if tbl and tbl.get("table_name"):
+                        cur.execute(f'SELECT * FROM "{tbl["table_name"]}"')
+                        rows = [dict(r) for r in cur.fetchall()]
+                        if rows:
+                            return rows
+        except Exception:
+            pass
+
+    # 3. Respaldo local SQLite
     base_dir = os.path.dirname(os.path.abspath(__file__))
     for fname in os.listdir(base_dir):
         if fname.endswith((".db", ".sqlite", ".sqlite3")):
@@ -88,6 +145,7 @@ def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
                 conn.close()
             except Exception:
                 pass
+
     return []
 
 
@@ -255,13 +313,15 @@ def generar_pdf_informe_planillas(
             bultos_h = float(teorico.get("bultos_hora") or 0)
             tipo = str(teorico.get("tipo") or ("PT" if uxb > 1 else "SE")).strip()
 
+            # Misma conversión que calcularKgRealesDesdeInput() en JS
+            uxb_eff = uxb if uxb > 0 else 1.0
             peso_ef = peso_prom if peso_prom > 0 else peso_t
-            if uxb > 1 and (uxb * peso_ef) > 0:
-                prod_kg = prod_bu * uxb * peso_ef
+            peso_por_bulto = uxb_eff * peso_ef
+            if peso_por_bulto > 0:
+                prod_kg = prod_bu * peso_por_bulto
 
+            # KG/T puro de máquina (igual que columna L de informe diario.xlsx y JS)
             kg_teorico = uxb * peso_t * bultos_h * hs_prog
-            if dot_teor > 0 and dot_real > 0:
-                kg_teorico = kg_teorico * (dot_real / dot_teor)
 
             if peso_prom > 0 and peso_t > 0 and uxb > 1:
                 desvio_peso = round((peso_prom - peso_t) * uxb * prod_bu, 4)
@@ -288,15 +348,15 @@ def generar_pdf_informe_planillas(
             round(prod_kg, 3),                                            # M: Produccion KG
             f"=IF(L{r}>0, M{r}/L{r}, 0)",                                # N: % Eficiencia
             repro_kg,                                                     # O: Reproceso KG
-            f"=IF((O{r}+M{r})>0, O{r}/(O{r}+M{r}), 0)",                   # P: % Reproceso
+            f"=IF(M{r}>0, O{r}/M{r}, 0)",                                # P: % Reproceso (igual a Excel y JS)
             deco_kg,                                                      # Q: Decomiso KG
-            f"=IF((Q{r}+M{r})>0, Q{r}/(Q{r}+M{r}), 0)",                   # R: %2 (% Decomiso)
+            f"=IF(M{r}>0, Q{r}/M{r}, 0)",                                # R: %2 (% Decomiso igual a Excel y JS)
             peso_prom if peso_prom > 0 else "N/D",                        # S: Peso Promedio
             desvio_peso,                                                  # T: KG Desvio Peso
             f'=IF(ISNUMBER(T{r}), IF(M{r}>0, T{r}/M{r}, 0), 0)',          # U: %3 (% Desvio Peso)
             scrap_kg,                                                     # V: Scrap KG
             ct_flex,                                                      # W: CT de Flex KG
-            f"=IF((V{r}+W{r})>0, V{r}/(V{r}+W{r}), 0)",                   # X: %4 (% Scrap)
+            f"=IF((V{r}+W{r})>0, V{r}/(V{r}+W{r}), IF(M{r}>0, V{r}/M{r}, 0))",  # X: %4 (% Scrap)
             *deten_vals,                                                  # Y..AJ: 12 detenciones
             f"=SUM(Y{r}:AJ{r})",                                          # AK: Total Deten
             f"=IF(D{r}>0, AK{r}/(D{r}*60), 0)",                           # AL: % In
@@ -304,7 +364,7 @@ def generar_pdf_informe_planillas(
             round(hs_prog * dot_teor, 2),                                 # AN: HH x FI
             dot_real,                                                     # AO: Dotación Real
             reg.get("id") or "",                                          # AP: Nº DE REGISTRO
-            f"=N{r}+P{r}+R{r}+AL{r}",                                     # AQ: % RENDIMIENTO
+            f"=N{r}*(1-AL{r})",                                           # AQ: % RENDIMIENTO
         ]
 
         for col_idx, val in enumerate(row_values, start=1):
@@ -339,10 +399,10 @@ def generar_pdf_informe_planillas(
         cell_s.number_format = "#,##0.00" if col_sum in (11, 12, 13, 15, 17, 20, 22, 23, 39, 40) else "#,##0"
 
     ws_tabla.cell(row=2, column=14, value="=IF(L2>0, M2/L2, 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=16, value="=IF((O2+M2)>0, O2/(O2+M2), 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=18, value="=IF((Q2+M2)>0, Q2/(Q2+M2), 0)").number_format = "0.0%"
+    ws_tabla.cell(row=2, column=16, value="=IF(M2>0, O2/M2, 0)").number_format = "0.0%"
+    ws_tabla.cell(row=2, column=18, value="=IF(M2>0, Q2/M2, 0)").number_format = "0.0%"
     ws_tabla.cell(row=2, column=21, value="=IF(M2>0, T2/M2, 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=24, value="=IF((V2+W2)>0, V2/(V2+W2), 0)").number_format = "0.0%"
+    ws_tabla.cell(row=2, column=24, value="=IF((V2+W2)>0, V2/(V2+W2), IF(M2>0, V2/M2, 0))").number_format = "0.0%"
     ws_tabla.cell(row=2, column=38, value="=IF(D2>0, AK2/D2, 0)").number_format = "0.0%"
     ws_tabla.cell(row=2, column=41, value=f"=SUBTOTAL(9,AO{start_row}:AO{end_row})").number_format = "#,##0"
 
