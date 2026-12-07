@@ -1,5 +1,6 @@
 from __future__ import annotations
-
+import zipfile
+import xml.etree.ElementTree as ET
 import os
 import sqlite3
 from datetime import datetime
@@ -414,7 +415,123 @@ def _construir_workbook_desde_cero() -> openpyxl.Workbook:
     ws_graf.add_chart(c3, "A20")
 
     return wb
+def _preservar_slicers_desde_plantilla(plantilla_path: str, xlsx_generado: BytesIO) -> BytesIO:
+        """Copia los XML de segmentadores (slicers) desde Plantilla.xlsx al archivo guardado por openpyxl."""
+        xlsx_generado.seek(0)
+        out_final = BytesIO()
 
+        with zipfile.ZipFile(plantilla_path, "r") as z_tpl, zipfile.ZipFile(xlsx_generado, "r") as z_gen:
+            slicer_files = [
+                f for f in z_tpl.namelist()
+                if f.startswith("xl/slicers/") or f.startswith("xl/slicerCaches/")
+            ]
+            if not slicer_files:
+                xlsx_generado.seek(0)
+                return xlsx_generado
+
+            # 1. Leer Content_Types de la plantilla y del generado
+            ct_tpl = ET.fromstring(z_tpl.read("[Content_Types].xml"))
+            ct_gen = ET.fromstring(z_gen.read("[Content_Types].xml"))
+            ns_ct = {"ct": "http://schemas.openxmlformats.org/package/2006/content-types"}
+
+            overrides_gen = {el.attrib.get("PartName") for el in ct_gen.findall("ct:Override", ns_ct)}
+            for el in ct_tpl.findall("ct:Override", ns_ct):
+                part = el.attrib.get("PartName", "")
+                if ("/xl/slicers/" in part or "/xl/slicerCaches/" in part) and part not in overrides_gen:
+                    ct_gen.append(el)
+
+            # 2. Leer workbook.xml y workbook.xml.rels para registrar slicerCaches
+            wb_tpl = ET.fromstring(z_tpl.read("xl/workbook.xml"))
+            wb_gen = ET.fromstring(z_gen.read("xl/workbook.xml"))
+            rels_tpl = ET.fromstring(z_tpl.read("xl/_rels/workbook.xml.rels"))
+            rels_gen = ET.fromstring(z_gen.read("xl/_rels/workbook.xml.rels"))
+
+            ns_rel = "http://schemas.openxmlformats.org/package/2006/relationships"
+            existing_rids = {r.attrib.get("Id") for r in rels_gen.findall(f"{{{ns_rel}}}Relationship")}
+            max_rid = max(
+                [int(rid[3:]) for rid in existing_rids if rid and rid.startswith("rId") and rid[3:].isdigit()] + [0]
+            )
+
+            rid_map: Dict[str, str] = {}
+            for rel in rels_tpl.findall(f"{{{ns_rel}}}Relationship"):
+                rtype = rel.attrib.get("Type", "")
+                if "slicerCache" in rtype:
+                    old_id = rel.attrib["Id"]
+                    max_rid += 1
+                    new_id = f"rId{max_rid}"
+                    rid_map[old_id] = new_id
+                    rel.attrib["Id"] = new_id
+                    rels_gen.append(rel)
+
+            # Copiar <extLst> con slicerCaches desde workbook.xml de la plantilla
+            ns_r_doc = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+            for ext_lst in wb_tpl.findall("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"):
+                for ext in list(ext_lst):
+                    if "slicerCaches" in ext.tag or any("slicerCache" in c.tag for c in ext):
+                        for sc in ext.iter():
+                            old_rid = sc.attrib.get(f"{{{ns_r_doc}}}id")
+                            if old_rid in rid_map:
+                                sc.attrib[f"{{{ns_r_doc}}}id"] = rid_map[old_rid]
+                        target_ext_lst = wb_gen.find("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst")
+                        if target_ext_lst is None:
+                            target_ext_lst = ET.SubElement(
+                                wb_gen, "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"
+                            )
+                        target_ext_lst.append(ext)
+
+            # 3. Vincular el slicer en la hoja GRAFICOS (sheet1.xml)
+            sheet1_tpl = ET.fromstring(z_tpl.read("xl/worksheets/sheet1.xml"))
+            sheet1_gen = ET.fromstring(z_gen.read("xl/worksheets/sheet1.xml"))
+            s1_rels_tpl = ET.fromstring(z_tpl.read("xl/worksheets/_rels/sheet1.xml.rels"))
+            s1_rels_gen = ET.fromstring(z_gen.read("xl/worksheets/_rels/sheet1.xml.rels"))
+
+            s1_existing = {r.attrib.get("Id") for r in s1_rels_gen.findall(f"{{{ns_rel}}}Relationship")}
+            s1_max = max(
+                [int(rid[3:]) for rid in s1_existing if rid and rid.startswith("rId") and rid[3:].isdigit()] + [0]
+            )
+            s1_rid_map: Dict[str, str] = {}
+            for rel in s1_rels_tpl.findall(f"{{{ns_rel}}}Relationship"):
+                if "slicer" in rel.attrib.get("Type", ""):
+                    old_id = rel.attrib["Id"]
+                    s1_max += 1
+                    new_id = f"rId{s1_max}"
+                    s1_rid_map[old_id] = new_id
+                    rel.attrib["Id"] = new_id
+                    s1_rels_gen.append(rel)
+
+            for ext_lst in sheet1_tpl.findall("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"):
+                for ext in list(ext_lst):
+                    if "slicerList" in ext.tag or any("slicer" in c.tag for c in ext):
+                        for sl in ext.iter():
+                            old_rid = sl.attrib.get(f"{{{ns_r_doc}}}id")
+                            if old_rid in s1_rid_map:
+                                sl.attrib[f"{{{ns_r_doc}}}id"] = s1_rid_map[old_rid]
+                        t_ext_lst = sheet1_gen.find("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst")
+                        if t_ext_lst is None:
+                            t_ext_lst = ET.SubElement(
+                                sheet1_gen, "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"
+                            )
+                        t_ext_lst.append(ext)
+
+            # 4. Escribir el ZIP final con los archivos intactos
+            reemplazos = {
+                "[Content_Types].xml": ET.tostring(ct_gen, encoding="utf-8", xml_declaration=True),
+                "xl/workbook.xml": ET.tostring(wb_gen, encoding="utf-8", xml_declaration=True),
+                "xl/_rels/workbook.xml.rels": ET.tostring(rels_gen, encoding="utf-8", xml_declaration=True),
+                "xl/worksheets/sheet1.xml": ET.tostring(sheet1_gen, encoding="utf-8", xml_declaration=True),
+                "xl/worksheets/_rels/sheet1.xml.rels": ET.tostring(s1_rels_gen, encoding="utf-8", xml_declaration=True),
+            }
+
+            with zipfile.ZipFile(out_final, "w", zipfile.ZIP_DEFLATED) as z_out:
+                for item in z_gen.infolist():
+                    data = reemplazos.get(item.filename, z_gen.read(item.filename))
+                    z_out.writestr(item, data)
+                for sf in slicer_files:
+                    if sf not in z_gen.namelist():
+                        z_out.writestr(sf, z_tpl.read(sf))
+
+        out_final.seek(0)
+        return out_final
 
 def generar_pdf_informe_planillas(
     registros: List[Dict[str, Any]],
@@ -673,4 +790,6 @@ def generar_pdf_informe_planillas(
     output = BytesIO()
     wb.save(output)
     output.seek(0)
+    if ruta_plantilla:
+        return _preservar_slicers_desde_plantilla(ruta_plantilla, output)
     return output
