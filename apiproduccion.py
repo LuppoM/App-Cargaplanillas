@@ -386,15 +386,15 @@ def generar_pdf_planillas(
         f_desde = _normalizar_fecha_iso(fecha_desde)
         f_hasta = _normalizar_fecha_iso(fecha_hasta)
 
-        planta_norm = planta.strip().lower() if planta else None
-        res_planillas = planillasmodelo.obtener_planillas(planta_norm)
-        if not res_planillas and planta:
-            res_planillas = planillasmodelo.obtener_planillas(planta.strip())
-
-        registros = res_planillas.get("datos", []) if isinstance(res_planillas, dict) else (res_planillas or [])
+        # Traer registros de AMBAS plantas (Chocolate y Golosinas), incluyendo SE y PT
+        registros_totales = []
+        for p_nom in ("chocolate", "golosinas"):
+            res_p = planillasmodelo.obtener_planillas(p_nom)
+            lista_p = res_p.get("datos", []) if isinstance(res_p, dict) else (res_p or [])
+            registros_totales.extend(lista_p)
 
         filtrados = [
-            r for r in registros
+            r for r in registros_totales
             if isinstance(r, dict) and f_desde <= _normalizar_fecha_iso(r.get("fecha")) <= f_hasta
         ]
 
@@ -412,11 +412,10 @@ def generar_pdf_planillas(
             registros=filtrados,
             fecha_desde=f_desde,
             fecha_hasta=f_hasta,
-            planta=planta,
+            planta="Ambas",
             teoricos=teoricos,
         )
-        etiqueta_planta = (planta or "Todas").strip().capitalize().replace(" ", "_")
-        nombre_archivo = f"Informe_Planillas_{etiqueta_planta}_{f_desde}_a_{f_hasta}.xlsx"
+        nombre_archivo = f"Informe_Planillas_General_{f_desde}_a_{f_hasta}.xlsx"
         return StreamingResponse(
             pdf_buffer,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

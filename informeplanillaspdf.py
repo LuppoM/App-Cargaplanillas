@@ -23,7 +23,7 @@ DETENCIONES_INFO = [
     ("detencion_desarrollo", "Desarrollo", 7, "Detención provocada por falta de información técnica, recetas incompletas o estructura del producto no definida, que impide fabricar correctamente."),
     ("detencion_abastecimiento", "Abastecimiento", 8, "Parada causada por falta de materia prima o insumos necesarios para continuar la producción según lo programado."),
     ("detencion_suministro", "Suministro", 9, "Detención debido a fallas en servicios esenciales como energía, agua, aire comprimido o vapor, que afectan la operación de equipos y procesos."),
-    ("detencion_alistamiento", "Alistamiento", 10, "Parada para preparar la línea o equipos antes del arranque de producción, asegurando que todo esté listo para operar de manera eficiente."),
+    ("detencion_alistamiento", "Alistamiento", 10, "Parada para preparar la línea o equipos antes del arranque de producción, asegurando todo listo para operar de manera eficiente."),
     ("detencion_rrhh", "RRHH", 11, "Interrupción de la producción por actividades del personal, como capacitaciones, auditorías o reuniones programadas que requieren su participación."),
     ("detencion_refrigerio", "Refrigerio", 12, "Tiempo destinado a refrigerio del personal."),
 ]
@@ -54,9 +54,15 @@ def _parse_fecha_dt(fecha_val: Any) -> Any:
     return s
 
 
+def _fecha_a_iso(fecha_val: Any) -> str:
+    dt = _parse_fecha_dt(fecha_val)
+    if isinstance(dt, datetime):
+        return dt.strftime("%Y-%m-%d")
+    return str(fecha_val or "").strip()[:10]
+
+
 def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
-    """Si el endpoint pasa teoricos=[], intenta cargarlos desde modelos, PostgreSQL o SQLite."""
-    # 1. Intentar importar módulos comunes del proyecto
+    """Carga todos los teóricos (SE y PT) desde modelos, PostgreSQL o SQLite."""
     for mod_name in ("teoricosmodelo", "planillasmodelo", "modelos", "database", "db"):
         try:
             mod = __import__(mod_name)
@@ -76,13 +82,11 @@ def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
         except Exception:
             pass
 
-    # 2. Intentar consultar directo en PostgreSQL (Render / DATABASE_URL)
     db_url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
     if db_url:
         if db_url.startswith("postgres://"):
             db_url = db_url.replace("postgres://", "postgresql://", 1)
 
-        # Opción A: psycopg2
         try:
             import psycopg2  # type: ignore
             from psycopg2.extras import RealDictCursor  # type: ignore
@@ -105,7 +109,6 @@ def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
         except Exception:
             pass
 
-        # Opción B: psycopg (v3)
         try:
             import psycopg  # type: ignore
             from psycopg.rows import dict_row  # type: ignore
@@ -125,7 +128,6 @@ def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
         except Exception:
             pass
 
-    # 3. Respaldo local SQLite
     base_dir = os.path.dirname(os.path.abspath(__file__))
     for fname in os.listdir(base_dir):
         if fname.endswith((".db", ".sqlite", ".sqlite3")):
@@ -147,6 +149,29 @@ def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
                 pass
 
     return []
+
+
+def _cargar_registros_ambas_plantas(fecha_desde: str, fecha_hasta: str) -> List[Dict[str, Any]]:
+    """Trae todos los registros de Chocolate y Golosinas (SE y PT) en el rango de fechas."""
+    f_desde = _fecha_a_iso(fecha_desde)
+    f_hasta = _fecha_a_iso(fecha_hasta)
+    todos: List[Dict[str, Any]] = []
+
+    try:
+        import planillasmodelo  # type: ignore
+
+        for p_nom in ("chocolate", "golosinas"):
+            res = planillasmodelo.obtener_planillas(p_nom)
+            lista = res.get("datos", []) if isinstance(res, dict) else (res or [])
+            for r in lista:
+                if isinstance(r, dict) and f_desde <= _fecha_a_iso(r.get("fecha")) <= f_hasta:
+                    todos.append(r)
+        if todos:
+            return todos
+    except Exception:
+        pass
+
+    return todos
 
 
 def _buscar_teorico(
@@ -182,6 +207,23 @@ def generar_pdf_informe_planillas(
     if not teoricos:
         teoricos = _cargar_teoricos_respaldo()
 
+    # Si no se pasó una planta específica o vienen registros de una sola planta,
+    # aseguramos traer ambas (Chocolate y Golosinas) con todos los SE y PT
+    plantas_presentes = {str(r.get("planta") or "").strip().lower() for r in (registros or []) if isinstance(r, dict)}
+    if not planta or str(planta).strip().lower() in ("", "todas", "ambas", "general") or len(plantas_presentes) < 2:
+        combinados = _cargar_registros_ambas_plantas(fecha_desde, fecha_hasta)
+        if combinados:
+            # Evitar duplicados por ID manteniendo todo
+            por_id: Dict[Any, Dict[str, Any]] = {}
+            sin_id: List[Dict[str, Any]] = []
+            for r in combinados:
+                rid = r.get("id")
+                if rid is not None:
+                    por_id[rid] = r
+                else:
+                    sin_id.append(r)
+            registros = list(por_id.values()) + sin_id
+
     wb = openpyxl.Workbook()
 
     ws_graf = wb.active
@@ -208,7 +250,8 @@ def generar_pdf_informe_planillas(
     registros_ord = sorted(
         registros,
         key=lambda r: (
-            str(r.get("fecha") or ""),
+            _fecha_a_iso(r.get("fecha")),
+            str(r.get("planta") or "").strip().lower(),
             str(r.get("turno") or ""),
             str(r.get("centro_trabajo") or ""),
             int(r.get("id") or 0),
@@ -216,7 +259,7 @@ def generar_pdf_informe_planillas(
     )
 
     # =========================================================================
-    # HOJA 2: TABLA (43 columnas A..AQ igual a informe diario.xlsx)
+    # HOJA 2: TABLA (43 columnas A..AQ con Chocolate + Golosinas y SE + PT)
     # =========================================================================
     headers_tabla = [
         "Mes",                      # A (1)
@@ -226,7 +269,7 @@ def generar_pdf_informe_planillas(
         "Linea",                    # E (5)
         "Familia",                  # F (6)
         "Marca",                    # G (7)
-        "TIPO",                     # H (8)
+        "TIPO",                     # H (8) -> SE / PT
         "Codigo",                   # I (9)
         "Descripcion del Producto", # J (10)
         "Produccion BU",            # K (11)
@@ -299,7 +342,7 @@ def generar_pdf_informe_planillas(
         teorico = _buscar_teorico(teoricos, codigo_raw, linea)
         descripcion = ""
         marca = "Palmesano"
-        tipo = "SE"
+        tipo = str(reg.get("tipo") or "SE").strip().upper()
         kg_teorico = 0.0
         prod_kg = prod_bu
         desvio_peso: Any = "N/D"
@@ -311,16 +354,19 @@ def generar_pdf_informe_planillas(
             uxb = float(teorico.get("uxb") or 0)
             peso_t = float(teorico.get("peso") or 0)
             bultos_h = float(teorico.get("bultos_hora") or 0)
-            tipo = str(teorico.get("tipo") or ("PT" if uxb > 1 else "SE")).strip()
 
-            # Misma conversión que calcularKgRealesDesdeInput() en JS
+            tipo_t = str(teorico.get("tipo") or teorico.get("tipo_producto") or "").strip().upper()
+            if tipo_t in ("SE", "PT"):
+                tipo = tipo_t
+            else:
+                tipo = "PT" if uxb > 1 else "SE"
+
             uxb_eff = uxb if uxb > 0 else 1.0
             peso_ef = peso_prom if peso_prom > 0 else peso_t
             peso_por_bulto = uxb_eff * peso_ef
             if peso_por_bulto > 0:
                 prod_kg = prod_bu * peso_por_bulto
 
-            # KG/T puro de máquina (igual que columna L de informe diario.xlsx y JS)
             kg_teorico = uxb * peso_t * bultos_h * hs_prog
 
             if peso_prom > 0 and peso_t > 0 and uxb > 1:
@@ -338,9 +384,9 @@ def generar_pdf_informe_planillas(
             str(reg.get("turno") or ""),                                  # C: TURNO
             hs_prog,                                                      # D: H/Prog
             linea,                                                        # E: Linea
-            familia,                                                      # F: Familia
+            familia,                                                      # F: Familia (Chocolate / Golosinas)
             marca,                                                        # G: Marca
-            tipo,                                                         # H: TIPO
+            tipo,                                                         # H: TIPO (SE / PT)
             codigo_val,                                                   # I: Codigo
             descripcion,                                                  # J: Descripcion
             prod_bu,                                                      # K: Produccion BU
@@ -348,9 +394,9 @@ def generar_pdf_informe_planillas(
             round(prod_kg, 3),                                            # M: Produccion KG
             f"=IF(L{r}>0, M{r}/L{r}, 0)",                                # N: % Eficiencia
             repro_kg,                                                     # O: Reproceso KG
-            f"=IF(M{r}>0, O{r}/M{r}, 0)",                                # P: % Reproceso (igual a Excel y JS)
+            f"=IF(M{r}>0, O{r}/M{r}, 0)",                                # P: % Reproceso
             deco_kg,                                                      # Q: Decomiso KG
-            f"=IF(M{r}>0, Q{r}/M{r}, 0)",                                # R: %2 (% Decomiso igual a Excel y JS)
+            f"=IF(M{r}>0, Q{r}/M{r}, 0)",                                # R: %2 (% Decomiso)
             peso_prom if peso_prom > 0 else "N/D",                        # S: Peso Promedio
             desvio_peso,                                                  # T: KG Desvio Peso
             f'=IF(ISNUMBER(T{r}), IF(M{r}>0, T{r}/M{r}, 0), 0)',          # U: %3 (% Desvio Peso)
@@ -518,7 +564,7 @@ def generar_pdf_informe_planillas(
     ws_deten.column_dimensions["D"].width = 75
 
     # =========================================================================
-    # HOJA 1: GRAFICOS (Idéntico a informe diario.xlsx)
+    # HOJA 1: GRAFICOS
     # =========================================================================
     ws_graf.views.sheetView[0].showGridLines = True
 
@@ -587,7 +633,6 @@ def generar_pdf_informe_planillas(
             chart.series[0].graphicalProperties.solidFill = "5B9BD5"
             chart.series[0].graphicalProperties.line.solidFill = "5B9BD5"
 
-    # 1. Gráfico arriba a la izquierda: INDICADORES PRODUCTIVOS
     chart_ind_pct = BarChart()
     data_pct = Reference(ws_graf, min_col=16, min_row=1, max_row=5)
     cats_pct = Reference(ws_graf, min_col=15, min_row=1, max_row=5)
@@ -605,7 +650,6 @@ def generar_pdf_informe_planillas(
     )
     ws_graf.add_chart(chart_ind_pct, "A1")
 
-    # 2. Gráfico arriba a la derecha: INDICADORES PRODUCTIVOS POR KG
     chart_ind_kg = BarChart()
     data_kg = Reference(ws_graf, min_col=16, min_row=7, max_row=11)
     cats_kg = Reference(ws_graf, min_col=15, min_row=7, max_row=11)
@@ -622,7 +666,6 @@ def generar_pdf_informe_planillas(
     )
     ws_graf.add_chart(chart_ind_kg, "J1")
 
-    # 3. Gráfico abajo a la izquierda: DETENCIONES
     chart_det = BarChart()
     data_det = Reference(ws_tabla, min_col=25, max_col=37, min_row=1, max_row=1)
     cats_det = Reference(ws_tabla, min_col=25, max_col=37, min_row=3, max_row=3)

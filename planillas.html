@@ -423,6 +423,12 @@
         if (filtroFecha) {
             filtroFecha.addEventListener('change', aplicarFiltros);
         }
+
+        // Enganchar botón Modificar si no tiene onclick en el HTML
+        const btnMod = document.getElementById('btn-modificar') || document.getElementById('btnModificar');
+        if (btnMod && !btnMod.getAttribute('onclick')) {
+            btnMod.addEventListener('click', modificarSeleccionada);
+        }
     });
 
     function cambiarSolapa(planta, btnElement) {
@@ -591,8 +597,8 @@
 
         // Fórmulas exactas del Excel (informe diario)
         const eficRealPct = kgTeorico > 0 ? ((kgReales / kgTeorico) * 100) : 0;
-        const reprocesoPct = kgReales > 0 ? ((repKg / kgReales) * 100) : 0;
-        const decomisoPct = kgReales > 0 ? ((decKg / kgReales) * 100) : 0;
+        const reprocesoPct = kgTeorico > 0 ? ((repKg / kgTeorico) * 100) : 0;
+        const decomisoPct = kgTeorico > 0 ? ((decKg / kgTeorico) * 100) : 0;
 
         const ctFlexKg = cant * ctFlexPorBulto;
         const scrapPct = (scrKg + ctFlexKg) > 0
@@ -1243,13 +1249,13 @@
         calcularKPIsEnTiempoReal();
     }
 
-    // --- FUNCIONES INFORME PDF POR RANGO DE FECHAS ---
+    // --- FUNCIONES INFORME EXCEL POR RANGO DE FECHAS ---
     function abrirModalPdfPlanillas() {
         const hoy = hoyLocalIso();
         const filtroFecha = document.getElementById('filtro-fecha')?.value;
         const fechaBase = filtroFecha || hoy;
 
-        document.getElementById('titulo-modal-pdf').innerText = `Informe PDF · Planta ${plantaActual.toUpperCase()}`;
+        document.getElementById('titulo-modal-pdf').innerText = 'Informe General - Chocolate + Golosinas (SE y PT)';
         document.getElementById('pdfFechaDesde').value = fechaBase;
         document.getElementById('pdfFechaHasta').value = fechaBase;
         actualizarResumenDiasPdf();
@@ -1295,7 +1301,7 @@
         const diff = Math.round((f2 - f1) / 86400000) + 1;
         if (diff <= 0) {
             info.style.color = '#dc2626';
-            info.innerText = '⚠️ La fecha "Desde" debe ser anterior o igual a "Hasta".';
+            info.innerText = 'La fecha "Desde" debe ser anterior o igual a "Hasta".';
         } else {
             info.style.color = '#0369a1';
             info.innerText = `Período seleccionado: ${diff} día${diff === 1 ? '' : 's'}`;
@@ -1318,14 +1324,12 @@
         const btn = document.getElementById('btnDescargarPdfPlanillas');
         const txtOrig = btn.innerText;
         btn.disabled = true;
-        btn.innerText = '⏳ Generando...';
+        btn.innerText = 'Generando...';
 
         try {
-            const plantaParam = plantaActual.charAt(0).toUpperCase() + plantaActual.slice(1);
             const params = new URLSearchParams({
                 fecha_desde: fechaDesde,
-                fecha_hasta: fechaHasta,
-                planta: plantaParam
+                fecha_hasta: fechaHasta
             });
 
             const resp = await fetch(`/api/planillas/pdf?${params.toString()}`);
@@ -1338,7 +1342,7 @@
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `Informe_Planillas_${plantaParam}_${fechaDesde}_a_${fechaHasta}.xlsx`;
+            a.download = `Informe_Planillas_General_${fechaDesde}_a_${fechaHasta}.xlsx`;
             document.body.appendChild(a);
             a.click();
             a.remove();
@@ -1352,18 +1356,11 @@
             btn.innerText = txtOrig;
         }
     }
-    // 1. Alias de nombres por si el botón HTML llama a otra función
+
+    // Alias por si el botón HTML llama a otro nombre de función
     function editarSeleccionada() { modificarSeleccionada(); }
     function editarPlanilla(id) { id ? modificarPlanilla(id) : modificarSeleccionada(); }
     function abrirModalEditar() { modificarSeleccionada(); }
-
-    // 2. Enganchar por ID si el botón Modificar no tiene onclick en el HTML
-    document.addEventListener('DOMContentLoaded', () => {
-        const btnMod = document.getElementById('btn-modificar') || document.getElementById('btnModificar');
-        if (btnMod && !btnMod.getAttribute('onclick')) {
-            btnMod.addEventListener('click', modificarSeleccionada);
-        }
-    });
 </script>
 </body>
 </html>
