@@ -411,14 +411,27 @@
                 calcularIncidenciaDetenciones();
             });
         }
+
+        // Enganchar eventos del buscador y filtro de fecha automáticamente
+        const inputBuscar = document.getElementById('input-buscar');
+        if (inputBuscar) {
+            inputBuscar.addEventListener('input', aplicarFiltros);
+            inputBuscar.addEventListener('keyup', aplicarFiltros);
+        }
+
+        const filtroFecha = document.getElementById('filtro-fecha');
+        if (filtroFecha) {
+            filtroFecha.addEventListener('change', aplicarFiltros);
+        }
     });
 
-    function cambiarSolapa(planta) {
+    function cambiarSolapa(planta, btnElement) {
         plantaActual = planta;
         paginaActual = 0;
         idSeleccionado = null;
         document.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active'));
-        if (event && event.target) event.target.classList.add('active');
+        const targetBtn = btnElement || (typeof event !== 'undefined' && event?.target);
+        if (targetBtn) targetBtn.classList.add('active');
         cargarPlanillas();
     }
 
@@ -476,7 +489,10 @@
                 offset: offset
             });
             if (buscar) params.set('buscar', buscar);
-            if (fecha) params.set('fecha', fecha);
+            if (fecha) {
+                params.set('fecha', fecha);
+                params.set('fecha_dmy', isoADmy(fecha));
+            }
 
             const res = await fetch(`/api/planillas?${params.toString()}`);
             const resJson = await res.json();
@@ -532,44 +548,77 @@
         return cantidad;
     }
 
-    function calcularKPIs(item) {
-        const hsTrab = parseFloat(item.horas_trabajadas) || 0;
-        const decomisoKg = parseFloat(item.decomiso_kg) || 0;
-        const reprocesoKg = parseFloat(item.reproceso_kg) || 0;
-        const scrapKg = parseFloat(item.scrap_flex_kg) || 0;
+    function calcularMetricasBase({
+        horasTrabajadas,
+        cantidadIngresada,
+        pesoPromUnid,
+        decomisoKg,
+        reprocesoKg,
+        scrapKg,
+        minutosDetencion,
+        teorico,
+        dotacionTeoricaItem,
+        dotacionRealItem
+    }) {
+        const hsTrab = parseFloat(horasTrabajadas) || 0;
+        const cant = parseFloat(cantidadIngresada) || 0;
+        const decKg = parseFloat(decomisoKg) || 0;
+        const repKg = parseFloat(reprocesoKg) || 0;
+        const scrKg = parseFloat(scrapKg) || 0;
+        const minDet = parseFloat(minutosDetencion) || 0;
 
-        const teorico = obtenerTeoricoValido(item.codigo, item.centro_trabajo);
-        const kgReales = calcularKgRealesDesdeInput(item.kg_cajas_reales, item.peso_promedio_unid_kg, teorico);
+        const kgReales = calcularKgRealesDesdeInput(cant, pesoPromUnid, teorico);
 
-        // KG/T puro de máquina (sin alterar por dotación, igual que la columna L del Excel)
         let kgTeorico = 0;
-        let dotTeorica = parseFloat(item.dotacion_teorica) || 0;
+        let dotTeorica = parseFloat(dotacionTeoricaItem) || 0;
+        let ctFlexPorBulto = 0;
+
         if (teorico) {
             const peso = parseFloat(teorico.peso) || 0;
             const uxb = parseFloat(teorico.uxb) || 0;
             const bultosHora = parseFloat(teorico.bultos_hora) || 0;
+            ctFlexPorBulto = parseFloat(teorico.ct_flex) || 0;
+
             kgTeorico = uxb * peso * bultosHora * hsTrab;
             if (dotTeorica <= 0) {
                 dotTeorica = parseFloat(teorico.dotacion) || 0;
             }
         }
 
-        const dotReal = (item.dotacion_real !== null && item.dotacion_real !== undefined && item.dotacion_real !== "")
-            ? (parseFloat(item.dotacion_real) || 0)
+        const dotReal = (dotacionRealItem !== null && dotacionRealItem !== undefined && dotacionRealItem !== "")
+            ? (parseFloat(dotacionRealItem) || 0)
             : dotTeorica;
 
-        // Impacto de dotación medido en Horas-Hombre (HH x HR vs HH x FI) y Kg/HH
-        const hhReal = hsTrab * dotReal;
-        const hhTeorica = hsTrab * dotTeorica;
-        const kgPorHHReal = hhReal > 0 ? (kgReales / hhReal) : 0;
-        const kgPorHHTeorica = hhTeorica > 0 ? (kgTeorico / hhTeorica) : 0;
-
-        // Fórmulas exactas del Excel
+        // Fórmulas exactas del Excel (informe diario)
         const eficRealPct = kgTeorico > 0 ? ((kgReales / kgTeorico) * 100) : 0;
-        const reprocesoPct = (reprocesoKg + kgReales) > 0 ? ((reprocesoKg / (reprocesoKg + kgReales)) * 100) : 0;
-        const decomisoPct = (decomisoKg + kgReales) > 0 ? ((decomisoKg / (decomisoKg + kgReales)) * 100) : 0;
-        const scrapPct = kgReales > 0 ? ((scrapKg / kgReales) * 100) : 0;
+        const reprocesoPct = kgReales > 0 ? ((repKg / kgReales) * 100) : 0;
+        const decomisoPct = kgReales > 0 ? ((decKg / kgReales) * 100) : 0;
 
+        const ctFlexKg = cant * ctFlexPorBulto;
+        const scrapPct = (scrKg + ctFlexKg) > 0
+            ? ((scrKg / (scrKg + ctFlexKg)) * 100)
+            : (kgReales > 0 && scrKg > 0 ? ((scrKg / kgReales) * 100) : 0);
+
+        const hsDetencion = minDet / 60;
+        const incidenciaPct = hsTrab > 0 ? ((hsDetencion / hsTrab) * 100) : 0;
+        const rendimientoPct = eficRealPct * (1 - (incidenciaPct / 100));
+
+        return {
+            kgReales,
+            kgTeorico,
+            eficRealPct,
+            reprocesoPct,
+            decomisoPct,
+            scrapPct,
+            incidenciaPct,
+            rendimientoPct,
+            dotTeorica,
+            dotReal
+        };
+    }
+
+    function calcularKPIs(item) {
+        const teorico = obtenerTeoricoValido(item.codigo, item.centro_trabajo);
         const ttDetencionesMin = (parseFloat(item.detencion_produccion) || 0) +
                                  (parseFloat(item.detencion_refrigerio) || 0) +
                                  (parseFloat(item.detencion_mecanico) || 0) +
@@ -583,52 +632,44 @@
                                  (parseFloat(item.detencion_rrhh) || 0) +
                                  (parseFloat(item.detencion_suministro) || 0);
 
-        const hsDetencion = ttDetencionesMin / 60;
-        const incidenciaPct = hsTrab > 0 ? ((hsDetencion / hsTrab) * 100) : 0;
+        const m = calcularMetricasBase({
+            horasTrabajadas: item.horas_trabajadas,
+            cantidadIngresada: item.kg_cajas_reales,
+            pesoPromUnid: item.peso_promedio_unid_kg,
+            decomisoKg: item.decomiso_kg,
+            reprocesoKg: item.reproceso_kg,
+            scrapKg: item.scrap_flex_kg,
+            minutosDetencion: ttDetencionesMin,
+            teorico,
+            dotacionTeoricaItem: item.dotacion_teorica,
+            dotacionRealItem: item.dotacion_real
+        });
+
+        const hsTrab = parseFloat(item.horas_trabajadas) || 0;
+        const hhReal = hsTrab * m.dotReal;
+        const hhTeorica = hsTrab * m.dotTeorica;
 
         return {
-            kgReales: kgReales.toFixed(2),
-            kgTeorico: kgTeorico.toFixed(2),
-            eficRealPct: eficRealPct.toFixed(1),
-            reprocesoPct: reprocesoPct.toFixed(2),
-            decomisoPct: decomisoPct.toFixed(2),
-            scrapPct: scrapPct.toFixed(2),
-            incidenciaPct: incidenciaPct.toFixed(1),
-            dotTeorica,
-            dotReal,
+            kgReales: m.kgReales.toFixed(2),
+            kgTeorico: m.kgTeorico.toFixed(2),
+            eficRealPct: m.eficRealPct.toFixed(1),
+            reprocesoPct: m.reprocesoPct.toFixed(2),
+            decomisoPct: m.decomisoPct.toFixed(2),
+            scrapPct: m.scrapPct.toFixed(2),
+            incidenciaPct: m.incidenciaPct.toFixed(1),
+            dotTeorica: m.dotTeorica,
+            dotReal: m.dotReal,
             hhReal: hhReal.toFixed(1),
             hhTeorica: hhTeorica.toFixed(1),
-            kgPorHHReal: kgPorHHReal.toFixed(1),
-            kgPorHHTeorica: kgPorHHTeorica.toFixed(1)
+            kgPorHHReal: (hhReal > 0 ? m.kgReales / hhReal : 0).toFixed(1),
+            kgPorHHTeorica: (hhTeorica > 0 ? m.kgTeorico / hhTeorica : 0).toFixed(1)
         };
     }
 
     function calcularKPIsEnTiempoReal() {
-        const hsTrab = parseFloat(document.getElementById('horas_trabajadas').value) || 0;
-        const valorIngresado = parseFloat(document.getElementById('kg_cajas_reales').value) || 0;
-        const pesoPromUnid = parseFloat(document.getElementById('peso_promedio_unid_kg').value) || 0;
-        const decomisoKg = parseFloat(document.getElementById('decomiso_kg').value) || 0;
-        const reprocesoKg = parseFloat(document.getElementById('reproceso_kg').value) || 0;
-        const scrapKg = parseFloat(document.getElementById('scrap_flex_kg').value) || 0;
-
-        const codigo = document.getElementById('codigo').value.trim();
-        const centroTrabajo = document.getElementById('centro_trabajo').value.trim();
-
+        const codigo = document.getElementById('codigo')?.value.trim() || '';
+        const centroTrabajo = document.getElementById('centro_trabajo')?.value.trim() || '';
         const teorico = obtenerTeoricoValido(codigo, centroTrabajo);
-        const kgReales = calcularKgRealesDesdeInput(valorIngresado, pesoPromUnid, teorico);
-
-        let kgTeorico = 0;
-        if (teorico) {
-            const peso = parseFloat(teorico.peso) || 0;
-            const uxb = parseFloat(teorico.uxb) || 0;
-            const bultosHora = parseFloat(teorico.bultos_hora) || 0;
-            kgTeorico = uxb * peso * bultosHora * hsTrab;
-        }
-
-        const eficRealPct = kgTeorico > 0 ? ((kgReales / kgTeorico) * 100) : 0;
-        const decomisoPct = (decomisoKg + kgReales) > 0 ? ((decomisoKg / (decomisoKg + kgReales)) * 100) : 0;
-        const reprocesoPct = (reprocesoKg + kgReales) > 0 ? ((reprocesoKg / (reprocesoKg + kgReales)) * 100) : 0;
-        const scrapPct = kgReales > 0 ? ((scrapKg / kgReales) * 100) : 0;
 
         const tiposDetencion = [
             'produccion', 'refrigerio', 'mecanico', 'electrico',
@@ -640,9 +681,18 @@
             totalMinDetencion += parseFloat(document.getElementById(`detencion_${tipo}`)?.value) || 0;
         });
 
-        const totalMinutosTurno = hsTrab * 60;
-        const incidenciaTotalPct = totalMinutosTurno > 0 ? ((totalMinDetencion / totalMinutosTurno) * 100) : 0;
-        const rendimientoPct = eficRealPct + decomisoPct + reprocesoPct + scrapPct + incidenciaTotalPct;
+        const m = calcularMetricasBase({
+            horasTrabajadas: document.getElementById('horas_trabajadas')?.value,
+            cantidadIngresada: document.getElementById('kg_cajas_reales')?.value,
+            pesoPromUnid: document.getElementById('peso_promedio_unid_kg')?.value,
+            decomisoKg: document.getElementById('decomiso_kg')?.value,
+            reprocesoKg: document.getElementById('reproceso_kg')?.value,
+            scrapKg: document.getElementById('scrap_flex_kg')?.value,
+            minutosDetencion: totalMinDetencion,
+            teorico,
+            dotacionTeoricaItem: document.getElementById('dotacion_teorica')?.value,
+            dotacionRealItem: document.getElementById('dotacion_real')?.value
+        });
 
         const elEfic = document.getElementById('kpi_efic_real');
         const elDecomiso = document.getElementById('kpi_decomiso_pct');
@@ -651,16 +701,14 @@
         const elIncidencia = document.getElementById('kpi_incidencia_pct');
         const elRendimiento = document.getElementById('kpi_rendimiento_pct');
 
-        if (elEfic) elEfic.value = `${eficRealPct.toFixed(1)}%`;
-        if (elDecomiso) elDecomiso.value = `${decomisoPct.toFixed(2)}%`;
-        if (elReproceso) elReproceso.value = `${reprocesoPct.toFixed(2)}%`;
-        if (elScrap) elScrap.value = `${scrapPct.toFixed(2)}%`;
-        if (elIncidencia) elIncidencia.value = `${incidenciaTotalPct.toFixed(2)}%`;
-        if (elRendimiento) elRendimiento.value = `${rendimientoPct.toFixed(1)}%`;
+        if (elEfic) elEfic.value = `${m.eficRealPct.toFixed(1)}%`;
+        if (elDecomiso) elDecomiso.value = `${m.decomisoPct.toFixed(2)}%`;
+        if (elReproceso) elReproceso.value = `${m.reprocesoPct.toFixed(2)}%`;
+        if (elScrap) elScrap.value = `${m.scrapPct.toFixed(2)}%`;
+        if (elIncidencia) elIncidencia.value = `${m.incidenciaPct.toFixed(2)}%`;
+        if (elRendimiento) elRendimiento.value = `${m.rendimientoPct.toFixed(1)}%`;
     }
 
-
-    
     function autocompletarContextoTurno() {
         const ahora = new Date();
         const minutosDelDia = ahora.getHours() * 60 + ahora.getMinutes();
@@ -696,9 +744,34 @@
         if (!tbody) return;
         tbody.innerHTML = '';
 
-        const filtrados = datosGlobales.filter(p =>
-            String(p.planta).toLowerCase().trim() === plantaActual
-        );
+        const textoBusqueda = (document.getElementById('input-buscar')?.value || '').trim().toLowerCase();
+        const fechaFiltroIso = (document.getElementById('filtro-fecha')?.value || '').trim();
+
+        const filtrados = datosGlobales.filter(p => {
+            if (String(p.planta).toLowerCase().trim() !== plantaActual) return false;
+
+            // Filtro local por fecha (soporta YYYY-MM-DD y DD/MM/YYYY)
+            if (fechaFiltroIso) {
+                const fechaItemIso = dmyAIso(p.fecha);
+                if (fechaItemIso !== fechaFiltroIso) return false;
+            }
+
+            // Filtro local por texto (ID, sector, código o turno)
+            if (textoBusqueda) {
+                const matchId = String(p.id || '').toLowerCase().includes(textoBusqueda);
+                const matchSector = String(p.centro_trabajo || '').toLowerCase().includes(textoBusqueda);
+                const matchCodigo = String(p.codigo || '').toLowerCase().includes(textoBusqueda);
+                const matchTurno = String(p.turno || '').toLowerCase().includes(textoBusqueda);
+                if (!matchId && !matchSector && !matchCodigo && !matchTurno) return false;
+            }
+
+            return true;
+        });
+
+        if (filtrados.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="16" style="text-align:center; padding:16px; color:#64748b;">No se encontraron planillas con los filtros aplicados.</td></tr>';
+            return;
+        }
 
         filtrados.forEach(item => {
             const kpi = calcularKPIs(item);
@@ -1026,7 +1099,7 @@
         });
 
         const payload = {
-            fecha: document.getElementById('fecha').value,
+            fecha: isoADmy(document.getElementById('fecha').value),
             planta: plantaActual,
             turno: document.getElementById('turno').value,
             centro_trabajo: sectorVal,
@@ -1073,11 +1146,24 @@
 
     function aplicarFiltros() {
         clearTimeout(timerBusqueda);
+        // Filtrado instantáneo en pantalla mientras se escribe
+        renderizarTabla();
+        // Consulta al servidor con debounce para traer coincidencias de toda la base
         timerBusqueda = setTimeout(() => {
             paginaActual = 0;
             idSeleccionado = null;
             cargarPlanillas();
         }, 250);
+    }
+
+    function limpiarFiltros() {
+        const inputBuscar = document.getElementById('input-buscar');
+        const filtroFecha = document.getElementById('filtro-fecha');
+        if (inputBuscar) inputBuscar.value = '';
+        if (filtroFecha) filtroFecha.value = '';
+        paginaActual = 0;
+        idSeleccionado = null;
+        cargarPlanillas();
     }
 
     async function verDetenciones(id) {
