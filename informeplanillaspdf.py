@@ -43,6 +43,52 @@ ORDEN_COLS_TABLA_DETEN = [
     "detencion_suministro",
 ]
 
+HEADERS_TABLA = [
+    "Mes",                      # A (1)
+    "Fecha",                    # B (2)
+    "TURNO",                    # C (3)
+    "H/Prog",                   # D (4)
+    "Linea",                    # E (5)
+    "Familia",                  # F (6)
+    "Marca",                    # G (7)
+    "TIPO",                     # H (8) -> MP / PT / SE
+    "Codigo",                   # I (9)
+    "Descripcion del Producto", # J (10)
+    "Produccion BU",            # K (11)
+    "KG/ T",                    # L (12)
+    "Produccion KG",            # M (13)
+    "% Eficiencia",             # N (14)
+    "Reproceso KG",             # O (15)
+    "% Reproceso",              # P (16)
+    "Decomiso KG",              # Q (17)
+    "%2",                       # R (18) -> % Decomiso
+    "Peso Promedio",            # S (19)
+    "KG Desvio Peso",           # T (20)
+    "%3",                       # U (21) -> % Desvio Peso
+    "Scrap KG",                 # V (22)
+    "CT de Flex KG",            # W (23)
+    "%4",                       # X (24) -> % Scrap
+    "Producción",               # Y (25)
+    "Refrigerio",               # Z (26)
+    "Mecánico",                 # AA (27)
+    "Eléctrico",                # AB (28)
+    "Calidad",                  # AC (29)
+    "Programación",             # AD (30)
+    "Limpieza",                 # AE (31)
+    "Abastecimiento",           # AF (32)
+    "Desarrollo",               # AG (33)
+    "Alistamiento",             # AH (34)
+    "RRHH",                     # AI (35)
+    "Suministro",               # AJ (36)
+    "Total Deten",              # AK (37)
+    "% In",                     # AL (38)
+    "HH x HR",                  # AM (39)
+    "HH x FI",                  # AN (40)
+    "Dotación Real",            # AO (41)
+    "Nº DE REGISTRO",           # AP (42)
+    "% RENDIMIENTO",            # AQ (43)
+]
+
 
 def _parse_fecha_dt(fecha_val: Any) -> Any:
     s = str(fecha_val or "").strip()[:10]
@@ -61,8 +107,33 @@ def _fecha_a_iso(fecha_val: Any) -> str:
     return str(fecha_val or "").strip()[:10]
 
 
+def _normalizar_familia_planta(planta_val: Any) -> str:
+    p = str(planta_val or "").strip().lower()
+    if p in ("chocolate", "chocolates"):
+        return "Chocolates"
+    if p in ("golosina", "golosinas"):
+        return "Golosinas"
+    return str(planta_val or "").strip().capitalize()
+
+
+def _buscar_ruta_plantilla() -> Optional[str]:
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    candidatos = [
+        os.path.join(base_dir, "static", "Plantilla.xlsx"),
+        os.path.join(base_dir, "static", "plantilla.xlsx"),
+        os.path.join(os.getcwd(), "static", "Plantilla.xlsx"),
+        os.path.join(os.getcwd(), "static", "plantilla.xlsx"),
+        os.path.join(base_dir, "Plantilla.xlsx"),
+        os.path.join(base_dir, "plantilla.xlsx"),
+        os.path.join(base_dir, "informe diario.xlsx"),
+    ]
+    for ruta in candidatos:
+        if os.path.isfile(ruta):
+            return ruta
+    return None
+
+
 def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
-    """Carga todos los teóricos (SE y PT) desde modelos, PostgreSQL o SQLite."""
     for mod_name in ("teoricosmodelo", "planillasmodelo", "modelos", "database", "db"):
         try:
             mod = __import__(mod_name)
@@ -152,7 +223,6 @@ def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
 
 
 def _cargar_registros_ambas_plantas(fecha_desde: str, fecha_hasta: str) -> List[Dict[str, Any]]:
-    """Trae todos los registros de Chocolate y Golosinas (SE y PT) en el rango de fechas."""
     f_desde = _fecha_a_iso(fecha_desde)
     f_hasta = _fecha_a_iso(fecha_hasta)
     todos: List[Dict[str, Any]] = []
@@ -161,13 +231,14 @@ def _cargar_registros_ambas_plantas(fecha_desde: str, fecha_hasta: str) -> List[
         import planillasmodelo  # type: ignore
 
         for p_nom in ("chocolate", "golosinas"):
-            res = planillasmodelo.obtener_planillas(p_nom)
+            try:
+                res = planillasmodelo.obtener_planillas(p_nom, limit=10000)
+            except TypeError:
+                res = planillasmodelo.obtener_planillas(p_nom)
             lista = res.get("datos", []) if isinstance(res, dict) else (res or [])
             for r in lista:
                 if isinstance(r, dict) and f_desde <= _fecha_a_iso(r.get("fecha")) <= f_hasta:
                     todos.append(r)
-        if todos:
-            return todos
     except Exception:
         pass
 
@@ -197,35 +268,9 @@ def _buscar_teorico(
     return None
 
 
-def generar_pdf_informe_planillas(
-    registros: List[Dict[str, Any]],
-    fecha_desde: str,
-    fecha_hasta: str,
-    planta: Optional[str] = None,
-    teoricos: Optional[List[Dict[str, Any]]] = None,
-) -> BytesIO:
-    if not teoricos:
-        teoricos = _cargar_teoricos_respaldo()
-
-    # Si no se pasó una planta específica o vienen registros de una sola planta,
-    # aseguramos traer ambas (Chocolate y Golosinas) con todos los SE y PT
-    plantas_presentes = {str(r.get("planta") or "").strip().lower() for r in (registros or []) if isinstance(r, dict)}
-    if not planta or str(planta).strip().lower() in ("", "todas", "ambas", "general") or len(plantas_presentes) < 2:
-        combinados = _cargar_registros_ambas_plantas(fecha_desde, fecha_hasta)
-        if combinados:
-            # Evitar duplicados por ID manteniendo todo
-            por_id: Dict[Any, Dict[str, Any]] = {}
-            sin_id: List[Dict[str, Any]] = []
-            for r in combinados:
-                rid = r.get("id")
-                if rid is not None:
-                    por_id[rid] = r
-                else:
-                    sin_id.append(r)
-            registros = list(por_id.values()) + sin_id
-
+def _construir_workbook_desde_cero() -> openpyxl.Workbook:
+    """Respaldo por si static/Plantilla.xlsx no estuviera presente en disco."""
     wb = openpyxl.Workbook()
-
     ws_graf = wb.active
     ws_graf.title = "GRAFICOS"
     ws_tabla = wb.create_sheet(title="TABLA")
@@ -247,67 +292,7 @@ def generar_pdf_informe_planillas(
     align_left = Alignment(horizontal="left", vertical="center")
     align_right = Alignment(horizontal="right", vertical="center")
 
-    registros_ord = sorted(
-        registros,
-        key=lambda r: (
-            _fecha_a_iso(r.get("fecha")),
-            str(r.get("planta") or "").strip().lower(),
-            str(r.get("turno") or ""),
-            str(r.get("centro_trabajo") or ""),
-            int(r.get("id") or 0),
-        ),
-    )
-
-    # =========================================================================
-    # HOJA 2: TABLA (43 columnas A..AQ con Chocolate + Golosinas y SE + PT)
-    # =========================================================================
-    headers_tabla = [
-        "Mes",                      # A (1)
-        "Fecha",                    # B (2)
-        "TURNO",                    # C (3)
-        "H/Prog",                   # D (4)
-        "Linea",                    # E (5)
-        "Familia",                  # F (6)
-        "Marca",                    # G (7)
-        "TIPO",                     # H (8) -> SE / PT
-        "Codigo",                   # I (9)
-        "Descripcion del Producto", # J (10)
-        "Produccion BU",            # K (11)
-        "KG/ T",                    # L (12)
-        "Produccion KG",            # M (13)
-        "% Eficiencia",             # N (14)
-        "Reproceso KG",             # O (15)
-        "% Reproceso",              # P (16)
-        "Decomiso KG",              # Q (17)
-        "%2",                       # R (18) -> % Decomiso
-        "Peso Promedio",            # S (19)
-        "KG Desvio Peso",           # T (20)
-        "%3",                       # U (21) -> % Desvio Peso
-        "Scrap KG",                 # V (22)
-        "CT de Flex KG",            # W (23)
-        "%4",                       # X (24) -> % Scrap
-        "Producción",               # Y (25)
-        "Refrigerio",               # Z (26)
-        "Mecánico",                 # AA (27)
-        "Eléctrico",                # AB (28)
-        "Calidad",                  # AC (29)
-        "Programación",             # AD (30)
-        "Limpieza",                 # AE (31)
-        "Abastecimiento",           # AF (32)
-        "Desarrollo",               # AG (33)
-        "Alistamiento",             # AH (34)
-        "RRHH",                     # AI (35)
-        "Suministro",               # AJ (36)
-        "Total Deten",              # AK (37)
-        "% In",                     # AL (38)
-        "HH x HR",                  # AM (39)
-        "HH x FI",                  # AN (40)
-        "Dotación Real",            # AO (41)
-        "Nº DE REGISTRO",           # AP (42)
-        "% RENDIMIENTO",            # AQ (43)
-    ]
-
-    for col_idx, titulo in enumerate(headers_tabla, start=1):
+    for col_idx, titulo in enumerate(HEADERS_TABLA, start=1):
         cell = ws_tabla.cell(row=3, column=col_idx, value=titulo)
         cell.font = font_header
         cell.fill = fill_header
@@ -315,13 +300,194 @@ def generar_pdf_informe_planillas(
         cell.border = border_cell
     ws_tabla.row_dimensions[3].height = 26
 
+    for col_idx in range(1, 44):
+        c2 = ws_tabla.cell(row=2, column=col_idx)
+        c2.font = font_bold
+        c2.fill = fill_subtotal
+        c2.border = border_cell
+
+    for col_det in range(25, 38):
+        col_let = get_column_letter(col_det)
+        c1 = ws_tabla.cell(row=1, column=col_det, value=f"=IF($D$2>0, {col_let}2/$D$2, 0)")
+        c1.number_format = "0.00%"
+        c1.font = font_pct_top
+        c1.fill = fill_top_pct
+        c1.alignment = align_right
+        c1.border = border_cell
+
+    ws_tabla.cell(row=1, column=39, value="=IF(AM2>0, M2/AM2, 0)").number_format = "#,##0.00"
+    ws_tabla.cell(row=1, column=40, value="=IF(AN2>0, M2/AN2, 0)").number_format = "#,##0.00"
+    ws_tabla.cell(row=1, column=41, value="Total dotacion")
+    for c_hh in (39, 40, 41):
+        ws_tabla.cell(row=1, column=c_hh).font = font_bold
+        ws_tabla.cell(row=1, column=c_hh).fill = fill_top_pct
+
+    ws_deten.cell(row=1, column=1, value="ID").font = font_header
+    ws_deten.cell(row=1, column=1).fill = fill_header
+    ws_deten.cell(row=1, column=1).alignment = align_center
+    ws_deten.cell(row=1, column=2, value="Descripción").font = font_header
+    ws_deten.cell(row=1, column=2).fill = fill_header
+    ws_deten.cell(row=1, column=2).alignment = align_left
+
+    for idx_cat, (_, _, id_t, desc_t) in enumerate(
+        sorted(DETENCIONES_INFO, key=lambda x: x[2]), start=2
+    ):
+        c_id = ws_deten.cell(row=idx_cat, column=1, value=id_t)
+        c_desc = ws_deten.cell(row=idx_cat, column=2, value=desc_t)
+        c_id.alignment = align_center
+        c_id.font = font_bold
+        c_desc.font = font_regular
+        c_id.border = border_cell
+        c_desc.border = border_cell
+
+    row_hdr_det = 20
+    headers_det = ["Nº de registro", "Centro de trabajo", "taller", "Descripción detención"]
+    for c_i, h_txt in enumerate(headers_det, start=1):
+        c = ws_deten.cell(row=row_hdr_det, column=c_i, value=h_txt)
+        c.font = font_header
+        c.fill = fill_header
+        c.alignment = align_center
+        c.border = border_cell
+
+    categorias_pct = [
+        ("% EFICIENCIA", "=TABLA!N2"),
+        ("% REPROCESO", "=TABLA!P2"),
+        ("% DECOMISO", "=TABLA!R2"),
+        ("% DESVIO DE PESO", "=TABLA!U2"),
+        ("% DE SCRAP", "=TABLA!X2"),
+    ]
+    for idx_m, (lbl_m, formula_m) in enumerate(categorias_pct, start=1):
+        ws_graf.cell(row=idx_m, column=15, value=lbl_m).font = Font(color="FFFFFF", size=8)
+        c_val = ws_graf.cell(row=idx_m, column=16, value=formula_m)
+        c_val.number_format = "0.0%"
+        c_val.font = Font(color="FFFFFF", size=8)
+
+    categorias_kg = [
+        ("Produccion KG", "=TABLA!M2"),
+        ("Reproceso KG", "=TABLA!O2"),
+        ("Decomiso KG", "=TABLA!Q2"),
+        ("KG Desvio Peso", "=TABLA!T2"),
+        ("Scrap KG", "=TABLA!V2"),
+    ]
+    for idx_k, (lbl_k, formula_k) in enumerate(categorias_kg, start=7):
+        ws_graf.cell(row=idx_k, column=15, value=lbl_k).font = Font(color="FFFFFF", size=8)
+        c_val = ws_graf.cell(row=idx_k, column=16, value=formula_k)
+        c_val.number_format = "#,##0.00"
+        c_val.font = Font(color="FFFFFF", size=8)
+
+    def _estilizar(chart: BarChart, titulo: str, num_fmt: str, y_max: Optional[float] = None) -> None:
+        chart.type = "col"
+        chart.style = 2
+        chart.title = titulo
+        chart.legend = None
+        chart.width = 16.5
+        chart.height = 9.5
+        chart.gapWidth = 219
+        chart.y_axis.number_format = num_fmt
+        chart.y_axis.scaling.min = 0.0
+        if y_max is not None:
+            chart.y_axis.scaling.max = y_max
+        dl = DataLabelList()
+        dl.showVal = True
+        dl.numFmt = num_fmt
+        chart.dataLabels = dl
+        if chart.series:
+            chart.series[0].graphicalProperties.solidFill = "5B9BD5"
+            chart.series[0].graphicalProperties.line.solidFill = "5B9BD5"
+
+    c1 = BarChart()
+    c1.add_data(Reference(ws_graf, min_col=16, min_row=1, max_row=5), titles_from_data=False)
+    c1.set_categories(Reference(ws_graf, min_col=15, min_row=1, max_row=5))
+    _estilizar(c1, "INDICADORES PRODUCTIVOS", "0.0%", y_max=1.2)
+    ws_graf.add_chart(c1, "A1")
+
+    c2 = BarChart()
+    c2.add_data(Reference(ws_graf, min_col=16, min_row=7, max_row=11), titles_from_data=False)
+    c2.set_categories(Reference(ws_graf, min_col=15, min_row=7, max_row=11))
+    _estilizar(c2, "INDICADORES PRODUCTIVOS POR KG", "#,##0.00")
+    ws_graf.add_chart(c2, "J1")
+
+    c3 = BarChart()
+    c3.add_data(Reference(ws_tabla, min_col=25, max_col=37, min_row=1, max_row=1), from_rows=True, titles_from_data=False)
+    c3.set_categories(Reference(ws_tabla, min_col=25, max_col=37, min_row=3, max_row=3))
+    _estilizar(c3, "DETENCIONES", "0.00%")
+    ws_graf.add_chart(c3, "A20")
+
+    return wb
+
+
+def generar_pdf_informe_planillas(
+    registros: List[Dict[str, Any]],
+    fecha_desde: str,
+    fecha_hasta: str,
+    planta: Optional[str] = None,
+    teoricos: Optional[List[Dict[str, Any]]] = None,
+) -> BytesIO:
+    if not teoricos:
+        teoricos = _cargar_teoricos_respaldo()
+
+    plantas_presentes = {
+        _normalizar_familia_planta(r.get("planta"))
+        for r in (registros or [])
+        if isinstance(r, dict)
+    }
+    if len(plantas_presentes) < 2:
+        combinados = _cargar_registros_ambas_plantas(fecha_desde, fecha_hasta)
+        if combinados:
+            por_id: Dict[Any, Dict[str, Any]] = {}
+            sin_id: List[Dict[str, Any]] = []
+            for r in (registros or []) + combinados:
+                if not isinstance(r, dict):
+                    continue
+                rid = r.get("id")
+                if rid is not None:
+                    por_id[rid] = r
+                else:
+                    sin_id.append(r)
+            registros = list(por_id.values()) + sin_id
+
+    # Cargar static/Plantilla.xlsx para conservar los 6 Slicers (segmentadores de datos)
+    ruta_plantilla = _buscar_ruta_plantilla()
+    if ruta_plantilla:
+        wb = openpyxl.load_workbook(ruta_plantilla)
+    else:
+        wb = _construir_workbook_desde_cero()
+
+    ws_tabla = wb["TABLA"] if "TABLA" in wb.sheetnames else wb.create_sheet(title="TABLA")
+    ws_deten = wb["DETENCIONES"] if "DETENCIONES" in wb.sheetnames else wb.create_sheet(title="DETENCIONES")
+
+    font_regular = Font(name="Calibri", size=10, color="0F172A")
+    thin_side = Side(style="thin", color="CBD5E1")
+    border_cell = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    align_center = Alignment(horizontal="center", vertical="center")
+    align_left = Alignment(horizontal="left", vertical="center")
+    align_right = Alignment(horizontal="right", vertical="center")
+
+    registros_ord = sorted(
+        registros,
+        key=lambda r: (
+            _fecha_a_iso(r.get("fecha")),
+            _normalizar_familia_planta(r.get("planta")),
+            str(r.get("turno") or ""),
+            str(r.get("centro_trabajo") or ""),
+            int(r.get("id") or 0),
+        ),
+    )
+
+    # Limpiar datos anteriores en TABLA (fila 4 en adelante)
+    max_prev_tabla = max(ws_tabla.max_row, 50)
+    for row_del in range(4, max_prev_tabla + 1):
+        for col_del in range(1, 44):
+            ws_tabla.cell(row=row_del, column=col_del).value = None
+
     start_row = 4
     for idx, reg in enumerate(registros_ord):
         r = start_row + idx
         fecha_dt = _parse_fecha_dt(reg.get("fecha"))
         hs_prog = float(reg.get("horas_trabajadas") or 0)
         linea = str(reg.get("centro_trabajo") or "").strip()
-        familia = str(reg.get("planta") or "").strip().capitalize()
+        familia = _normalizar_familia_planta(reg.get("planta"))
         codigo_raw = str(reg.get("codigo") or "").strip()
         codigo_val: Any = int(codigo_raw) if codigo_raw.isdigit() else codigo_raw
 
@@ -356,7 +522,7 @@ def generar_pdf_informe_planillas(
             bultos_h = float(teorico.get("bultos_hora") or 0)
 
             tipo_t = str(teorico.get("tipo") or teorico.get("tipo_producto") or "").strip().upper()
-            if tipo_t in ("SE", "PT"):
+            if tipo_t in ("MP", "PT", "SE"):
                 tipo = tipo_t
             else:
                 tipo = "PT" if uxb > 1 else "SE"
@@ -384,9 +550,9 @@ def generar_pdf_informe_planillas(
             str(reg.get("turno") or ""),                                  # C: TURNO
             hs_prog,                                                      # D: H/Prog
             linea,                                                        # E: Linea
-            familia,                                                      # F: Familia (Chocolate / Golosinas)
+            familia,                                                      # F: Familia (Chocolates / Golosinas)
             marca,                                                        # G: Marca
-            tipo,                                                         # H: TIPO (SE / PT)
+            tipo,                                                         # H: TIPO (MP / PT / SE)
             codigo_val,                                                   # I: Codigo
             descripcion,                                                  # J: Descripcion
             prod_bu,                                                      # K: Produccion BU
@@ -437,50 +603,31 @@ def generar_pdf_informe_planillas(
 
     end_row = max(start_row, start_row + len(registros_ord) - 1)
 
-    # Fila 2: Subtotales dinámicos
-    ws_tabla.cell(row=2, column=4, value=f"=SUBTOTAL(9,D{start_row}:D{end_row})*60").number_format = "#,##0"
+    # Actualizar fila 2 (Subtotales dinámicos que alimentan los gráficos y slicers)
+    ws_tabla.cell(row=2, column=4, value=f"=SUBTOTAL(9,D{start_row}:D{end_row})*60")
     for col_sum in (11, 12, 13, 15, 17, 20, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40):
         col_let = get_column_letter(col_sum)
-        cell_s = ws_tabla.cell(row=2, column=col_sum, value=f"=SUBTOTAL(9,{col_let}{start_row}:{col_let}{end_row})")
-        cell_s.number_format = "#,##0.00" if col_sum in (11, 12, 13, 15, 17, 20, 22, 23, 39, 40) else "#,##0"
+        ws_tabla.cell(row=2, column=col_sum, value=f"=SUBTOTAL(9,{col_let}{start_row}:{col_let}{end_row})")
+    ws_tabla.cell(row=2, column=14, value="=IF(L2>0, M2/L2, 0)")
+    ws_tabla.cell(row=2, column=16, value="=IF(M2>0, O2/M2, 0)")
+    ws_tabla.cell(row=2, column=18, value="=IF(M2>0, Q2/M2, 0)")
+    ws_tabla.cell(row=2, column=21, value="=IF(M2>0, T2/M2, 0)")
+    ws_tabla.cell(row=2, column=24, value="=IF((V2+W2)>0, V2/(V2+W2), IF(M2>0, V2/M2, 0))")
+    ws_tabla.cell(row=2, column=38, value="=IF(D2>0, AK2/D2, 0)")
+    ws_tabla.cell(row=2, column=41, value=f"=SUBTOTAL(9,AO{start_row}:AO{end_row})")
 
-    ws_tabla.cell(row=2, column=14, value="=IF(L2>0, M2/L2, 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=16, value="=IF(M2>0, O2/M2, 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=18, value="=IF(M2>0, Q2/M2, 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=21, value="=IF(M2>0, T2/M2, 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=24, value="=IF((V2+W2)>0, V2/(V2+W2), IF(M2>0, V2/M2, 0))").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=38, value="=IF(D2>0, AK2/D2, 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=41, value=f"=SUBTOTAL(9,AO{start_row}:AO{end_row})").number_format = "#,##0"
-
-    for col_idx in range(1, 44):
-        c2 = ws_tabla.cell(row=2, column=col_idx)
-        c2.font = font_bold
-        c2.fill = fill_subtotal
-        c2.border = border_cell
-
-    # Fila 1: Fecha y % de incidencia por rubro (cols Y..AK) + Kg/HH (AM..AO)
+    # Actualizar fecha en B1
     ws_tabla.cell(row=1, column=2, value=_parse_fecha_dt(fecha_desde))
     if isinstance(ws_tabla.cell(row=1, column=2).value, datetime):
         ws_tabla.cell(row=1, column=2).number_format = "dd/mm/yyyy"
-    ws_tabla.cell(row=1, column=2).font = font_bold
 
-    for col_det in range(25, 38):
-        col_let = get_column_letter(col_det)
-        c1 = ws_tabla.cell(row=1, column=col_det, value=f"=IF($D$2>0, {col_let}2/$D$2, 0)")
-        c1.number_format = "0.00%"
-        c1.font = font_pct_top
-        c1.fill = fill_top_pct
-        c1.alignment = align_right
-        c1.border = border_cell
-
-    ws_tabla.cell(row=1, column=39, value="=IF(AM2>0, M2/AM2, 0)").number_format = "#,##0.00"
-    ws_tabla.cell(row=1, column=40, value="=IF(AN2>0, M2/AN2, 0)").number_format = "#,##0.00"
-    ws_tabla.cell(row=1, column=41, value="Total dotacion")
-    for c_hh in (39, 40, 41):
-        ws_tabla.cell(row=1, column=c_hh).font = font_bold
-        ws_tabla.cell(row=1, column=c_hh).fill = fill_top_pct
-
-    if registros_ord:
+    # Expandir o crear Tabla4 para que los 6 segmentadores de datos cubran todas las filas
+    if "Tabla4" in ws_tabla.tables:
+        tabla_obj = ws_tabla.tables["Tabla4"]
+        tabla_obj.ref = f"A3:AQ{end_row}"
+        if tabla_obj.autoFilter is not None:
+            tabla_obj.autoFilter.ref = f"A3:AQ{end_row}"
+    elif registros_ord:
         tab = Table(displayName="Tabla4", ref=f"A3:AQ{end_row}")
         style = TableStyleInfo(
             name="TableStyleMedium2",
@@ -492,48 +639,13 @@ def generar_pdf_informe_planillas(
         tab.tableStyleInfo = style
         ws_tabla.add_table(tab)
 
-    ws_tabla.freeze_panes = "F4"
+    # Limpiar y cargar registros detallados en DETENCIONES (fila 21 en adelante)
+    max_prev_det = max(ws_deten.max_row, 50)
+    for r_del in range(21, max_prev_det + 1):
+        for c_del in range(1, 6):
+            ws_deten.cell(row=r_del, column=c_del).value = None
 
-    anchos_tabla = {
-        1: 6, 2: 12, 3: 10, 4: 9, 5: 22, 6: 13, 7: 13, 8: 7, 9: 12, 10: 38,
-        11: 14, 12: 14, 13: 14, 14: 12, 15: 13, 16: 12, 17: 13, 18: 11,
-        19: 13, 20: 14, 21: 10, 22: 11, 23: 13, 24: 10,
-    }
-    for col_i in range(1, 44):
-        col_l = get_column_letter(col_i)
-        ws_tabla.column_dimensions[col_l].width = anchos_tabla.get(col_i, 13)
-
-    # =========================================================================
-    # HOJA 3: DETENCIONES (Catálogo arriba + Registros detallados abajo)
-    # =========================================================================
-    ws_deten.cell(row=1, column=1, value="ID").font = font_header
-    ws_deten.cell(row=1, column=1).fill = fill_header
-    ws_deten.cell(row=1, column=1).alignment = align_center
-    ws_deten.cell(row=1, column=2, value="Descripción").font = font_header
-    ws_deten.cell(row=1, column=2).fill = fill_header
-    ws_deten.cell(row=1, column=2).alignment = align_left
-
-    for idx_cat, (_, _, id_t, desc_t) in enumerate(
-        sorted(DETENCIONES_INFO, key=lambda x: x[2]), start=2
-    ):
-        c_id = ws_deten.cell(row=idx_cat, column=1, value=id_t)
-        c_desc = ws_deten.cell(row=idx_cat, column=2, value=desc_t)
-        c_id.alignment = align_center
-        c_id.font = font_bold
-        c_desc.font = font_regular
-        c_id.border = border_cell
-        c_desc.border = border_cell
-
-    row_hdr_det = 20
-    headers_det = ["Nº de registro", "Centro de trabajo", "taller", "Descripción detención"]
-    for c_i, h_txt in enumerate(headers_det, start=1):
-        c = ws_deten.cell(row=row_hdr_det, column=c_i, value=h_txt)
-        c.font = font_header
-        c.fill = fill_header
-        c.alignment = align_center
-        c.border = border_cell
-
-    curr_det_row = row_hdr_det + 1
+    curr_det_row = 21
     for reg in registros_ord:
         reg_id = reg.get("id") or ""
         centro = str(reg.get("centro_trabajo") or "").strip()
@@ -557,131 +669,6 @@ def generar_pdf_informe_planillas(
                     cell_d.border = border_cell
                     cell_d.alignment = align_center if c_i in (1, 3) else align_left
                 curr_det_row += 1
-
-    ws_deten.column_dimensions["A"].width = 16
-    ws_deten.column_dimensions["B"].width = 28
-    ws_deten.column_dimensions["C"].width = 12
-    ws_deten.column_dimensions["D"].width = 75
-
-    # =========================================================================
-    # HOJA 1: GRAFICOS
-    # =========================================================================
-    ws_graf.views.sheetView[0].showGridLines = True
-
-    categorias_pct = [
-        ("% EFICIENCIA", "=TABLA!N2"),
-        ("% REPROCESO", "=TABLA!P2"),
-        ("% DECOMISO", "=TABLA!R2"),
-        ("% DESVIO DE PESO", "=TABLA!U2"),
-        ("% DE SCRAP", "=TABLA!X2"),
-    ]
-    for idx_m, (lbl_m, formula_m) in enumerate(categorias_pct, start=1):
-        ws_graf.cell(row=idx_m, column=15, value=lbl_m).font = Font(color="FFFFFF", size=8)
-        c_val = ws_graf.cell(row=idx_m, column=16, value=formula_m)
-        c_val.number_format = "0.0%"
-        c_val.font = Font(color="FFFFFF", size=8)
-
-    categorias_kg = [
-        ("Produccion KG", "=TABLA!M2"),
-        ("Reproceso KG", "=TABLA!O2"),
-        ("Decomiso KG", "=TABLA!Q2"),
-        ("KG Desvio Peso", "=TABLA!T2"),
-        ("Scrap KG", "=TABLA!V2"),
-    ]
-    for idx_k, (lbl_k, formula_k) in enumerate(categorias_kg, start=7):
-        ws_graf.cell(row=idx_k, column=15, value=lbl_k).font = Font(color="FFFFFF", size=8)
-        c_val = ws_graf.cell(row=idx_k, column=16, value=formula_k)
-        c_val.number_format = "#,##0.00"
-        c_val.font = Font(color="FFFFFF", size=8)
-
-    def _estilizar_grafico_barras(
-        chart: BarChart,
-        titulo: str,
-        ancho: float,
-        alto: float,
-        num_fmt: str,
-        y_min: Optional[float] = None,
-        y_max: Optional[float] = None,
-        gap_width: int = 219,
-    ) -> None:
-        chart.type = "col"
-        chart.style = 2
-        chart.title = titulo
-        chart.legend = None
-        chart.width = ancho
-        chart.height = alto
-        chart.gapWidth = gap_width
-        chart.y_axis.number_format = num_fmt
-        chart.y_axis.majorGridlines = openpyxl.chart.axis.ChartLines()
-        chart.x_axis.delete = False
-        chart.y_axis.delete = False
-        if y_min is not None:
-            chart.y_axis.scaling.min = y_min
-        if y_max is not None:
-            chart.y_axis.scaling.max = y_max
-
-        dl = DataLabelList()
-        dl.showVal = True
-        dl.showCatName = False
-        dl.showSerName = False
-        dl.showPercent = False
-        dl.showLegendKey = False
-        dl.numFmt = num_fmt
-        chart.dataLabels = dl
-
-        if chart.series:
-            chart.series[0].graphicalProperties.solidFill = "5B9BD5"
-            chart.series[0].graphicalProperties.line.solidFill = "5B9BD5"
-
-    chart_ind_pct = BarChart()
-    data_pct = Reference(ws_graf, min_col=16, min_row=1, max_row=5)
-    cats_pct = Reference(ws_graf, min_col=15, min_row=1, max_row=5)
-    chart_ind_pct.add_data(data_pct, titles_from_data=False)
-    chart_ind_pct.set_categories(cats_pct)
-    _estilizar_grafico_barras(
-        chart_ind_pct,
-        titulo="INDICADORES PRODUCTIVOS",
-        ancho=16.5,
-        alto=9.5,
-        num_fmt="0.0%",
-        y_min=0.0,
-        y_max=1.2,
-        gap_width=219,
-    )
-    ws_graf.add_chart(chart_ind_pct, "A1")
-
-    chart_ind_kg = BarChart()
-    data_kg = Reference(ws_graf, min_col=16, min_row=7, max_row=11)
-    cats_kg = Reference(ws_graf, min_col=15, min_row=7, max_row=11)
-    chart_ind_kg.add_data(data_kg, titles_from_data=False)
-    chart_ind_kg.set_categories(cats_kg)
-    _estilizar_grafico_barras(
-        chart_ind_kg,
-        titulo="INDICADORES PRODUCTIVOS POR KG",
-        ancho=16.5,
-        alto=9.5,
-        num_fmt="#,##0.00",
-        y_min=0.0,
-        gap_width=219,
-    )
-    ws_graf.add_chart(chart_ind_kg, "J1")
-
-    chart_det = BarChart()
-    data_det = Reference(ws_tabla, min_col=25, max_col=37, min_row=1, max_row=1)
-    cats_det = Reference(ws_tabla, min_col=25, max_col=37, min_row=3, max_row=3)
-    chart_det.add_data(data_det, from_rows=True, titles_from_data=False)
-    chart_det.set_categories(cats_det)
-    _estilizar_grafico_barras(
-        chart_det,
-        titulo="DETENCIONES",
-        ancho=16.5,
-        alto=9.5,
-        num_fmt="0.00%",
-        y_min=0.0,
-        y_max=0.03,
-        gap_width=219,
-    )
-    ws_graf.add_chart(chart_det, "A20")
 
     output = BytesIO()
     wb.save(output)
