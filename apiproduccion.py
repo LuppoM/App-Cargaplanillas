@@ -386,26 +386,27 @@ def generar_pdf_planillas(
         f_desde = _normalizar_fecha_iso(fecha_desde)
         f_hasta = _normalizar_fecha_iso(fecha_hasta)
 
-        # Normalizamos planta en minúscula si tu BD guarda 'chocolate' / 'golosinas'
         planta_norm = planta.strip().lower() if planta else None
-        registros = planillasmodelo.obtener_planillas(planta_norm)
+        res_planillas = planillasmodelo.obtener_planillas(planta_norm)
+        if not res_planillas and planta:
+            res_planillas = planillasmodelo.obtener_planillas(planta.strip())
 
-        # Respaldo por si en la BD está con mayúscula inicial ('Chocolate')
-        if not registros and planta:
-            registros = planillasmodelo.obtener_planillas(planta.strip())
+        registros = res_planillas.get("datos", []) if isinstance(res_planillas, dict) else (res_planillas or [])
 
         filtrados = [
             r for r in registros
-            if f_desde <= _normalizar_fecha_iso(r.get("fecha")) <= f_hasta
+            if isinstance(r, dict) and f_desde <= _normalizar_fecha_iso(r.get("fecha")) <= f_hasta
         ]
 
-        teoricos = []
+        res_teoricos = []
         if "obtener_teoricos" in globals() and callable(globals()["obtener_teoricos"]):
-            teoricos = globals()["obtener_teoricos"]()
+            res_teoricos = globals()["obtener_teoricos"]()
         elif "teoricosmodelo" in globals() and hasattr(teoricosmodelo, "obtener_teoricos"):
-            teoricos = teoricosmodelo.obtener_teoricos()
+            res_teoricos = teoricosmodelo.obtener_teoricos()
         elif "planillasmodelo" in globals() and hasattr(planillasmodelo, "obtener_teoricos"):
-            teoricos = planillasmodelo.obtener_teoricos()
+            res_teoricos = planillasmodelo.obtener_teoricos()
+
+        teoricos = res_teoricos.get("datos", []) if isinstance(res_teoricos, dict) else (res_teoricos or [])
 
         pdf_buffer = informeplanillaspdf.generar_pdf_informe_planillas(
             registros=filtrados,
@@ -425,7 +426,6 @@ def generar_pdf_planillas(
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al generar informe de planillas: {str(e)}")
-
 
 @app.get("/api/planillas/{planilla_id}")
 def obtener_planilla(planilla_id: int):

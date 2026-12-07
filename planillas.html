@@ -1352,6 +1352,18 @@
             btn.innerText = txtOrig;
         }
     }
+    // 1. Alias de nombres por si el botón HTML llama a otra función
+    function editarSeleccionada() { modificarSeleccionada(); }
+    function editarPlanilla(id) { id ? modificarPlanilla(id) : modificarSeleccionada(); }
+    function abrirModalEditar() { modificarSeleccionada(); }
+
+    // 2. Enganchar por ID si el botón Modificar no tiene onclick en el HTML
+    document.addEventListener('DOMContentLoaded', () => {
+        const btnMod = document.getElementById('btn-modificar') || document.getElementById('btnModificar');
+        if (btnMod && !btnMod.getAttribute('onclick')) {
+            btnMod.addEventListener('click', modificarSeleccionada);
+        }
+    });
 </script>
 </body>
 </html>
