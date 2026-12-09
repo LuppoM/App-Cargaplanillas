@@ -254,6 +254,7 @@
     let relevamientosGlobales = [];
     let catalogoCodigos = [];
     let idSeleccionado = null;
+    let ultimoRelevamientoCabecera = null;
 
     document.addEventListener('DOMContentLoaded', async () => {
         await cargarCatalogoCodigos();
@@ -395,7 +396,8 @@
         return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
     }
 
-    // Inicializa la planilla principal precargando los códigos/productos del último relevamiento
+    // Inicializa la planilla nueva dejando vacíos Supervisor y Operario,
+    // pero guardando la referencia del último relevamiento para la etiqueta superior
     async function prepararNuevoRelevamiento() {
         document.getElementById('form-tanques').reset();
         document.getElementById('relevamiento-id').value = '';
@@ -404,12 +406,18 @@
         document.getElementById('estado-edicion-badge').innerText = 'Modo: Nuevo Relevamiento';
 
         let detallesBase = [];
+        ultimoRelevamientoCabecera = null;
+
         if (relevamientosGlobales.length > 0) {
             try {
                 const resUlt = await fetch(`/api/ntanque/${relevamientosGlobales[0].id}`);
                 if (resUlt.ok) {
                     const jsonUlt = await resUlt.json();
-                    detallesBase = jsonUlt.datos?.detalles || [];
+                    const regUlt = jsonUlt.datos;
+                    if (regUlt) {
+                        ultimoRelevamientoCabecera = regUlt;
+                        detallesBase = regUlt.detalles || [];
+                    }
                 }
             } catch (err) {
                 console.error("Error al precargar datos del último relevamiento:", err);
@@ -599,15 +607,25 @@
 
     function actualizarVistaPreviaEnVivo() {
         const idEdit = document.getElementById('relevamiento-id').value;
-        const fh = formatearFechaHora(document.getElementById('fecha_hora').value);
-        const sup = document.getElementById('supervisor').value.trim() || '-';
-        const op = document.getElementById('operario').value.trim() || '-';
 
-        document.getElementById('titulo-sala-tanques').innerText = idEdit
-            ? `Sala de Tanques — Relevamiento #${idEdit}`
-            : `Sala de Tanques — Vista en Tiempo Real`;
-        document.getElementById('subtitulo-sala-tanques').innerText =
-            `${fh} | Supervisor: ${sup} | Operario: ${op}`;
+        if (idEdit) {
+            // Si se está editando un relevamiento cargado desde el historial, muestra sus datos
+            const fh = formatearFechaHora(document.getElementById('fecha_hora').value);
+            const sup = document.getElementById('supervisor').value.trim() || '-';
+            const op = document.getElementById('operario').value.trim() || '-';
+
+            document.getElementById('titulo-sala-tanques').innerText = `Sala de Tanques — Relevamiento #${idEdit}`;
+            document.getElementById('subtitulo-sala-tanques').innerText =
+                `${fh} | Supervisor: ${sup} | Operario: ${op}`;
+        } else if (ultimoRelevamientoCabecera) {
+            // En carga nueva, la etiqueta mantiene la referencia del último relevamiento registrado
+            document.getElementById('titulo-sala-tanques').innerText = `Sala de Tanques — Relevamiento #${ultimoRelevamientoCabecera.id}`;
+            document.getElementById('subtitulo-sala-tanques').innerText =
+                `${formatearFechaHora(ultimoRelevamientoCabecera.fecha_hora)} | Supervisor: ${ultimoRelevamientoCabecera.supervisor} | Operario: ${ultimoRelevamientoCabecera.operario}`;
+        } else {
+            document.getElementById('titulo-sala-tanques').innerText = `Sala de Tanques — Vista en Tiempo Real`;
+            document.getElementById('subtitulo-sala-tanques').innerText = `Sin relevamientos previos registrados`;
+        }
 
         const detallesActuales = obtenerDetallesDesdeFormulario();
         renderizarSalaTanques(detallesActuales);
