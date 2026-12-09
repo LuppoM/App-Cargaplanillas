@@ -8,6 +8,54 @@
     <link rel="icon" type="image/x-icon" href="/static/icono.ico">
 
     <script src="/static/seguridad.js"></script>
+    <style>
+        .panel-carga-inline {
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 14px 16px;
+            margin-top: 14px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+        }
+        .panel-carga-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 8px;
+            margin-bottom: 10px;
+        }
+        .panel-carga-header h3 {
+            margin: 0;
+            font-size: 15px;
+            color: #1e293b;
+        }
+        .panel-carga-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px solid #e2e8f0;
+        }
+        .modal-historial-box {
+            width: 92%;
+            max-width: 1150px;
+        }
+        .filtros-modal-bar {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 10px;
+            flex-wrap: wrap;
+        }
+        .filtros-modal-bar input {
+            padding: 6px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 5px;
+            font-size: 13px;
+        }
+    </style>
 </head>
 <body>
 
@@ -18,8 +66,8 @@
     <!-- Toolstrip Principal -->
     <div class="toolstrip">
         <div class="toolstrip-group">
-            <button class="btn-tool" onclick="abrirFormulario()">Agregar Relevamiento</button>
-            <button class="btn-tool btn-tool-delete" onclick="eliminarSeleccionado()">Eliminar</button>
+            <button type="button" class="btn-tool" onclick="prepararNuevoRelevamiento()">Nuevo / Limpiar</button>
+            <button type="button" class="btn-tool" onclick="abrirModalHistorial()">Relevamientos Anteriores</button>
             <div class="dropdown-imprimir">
                 <button type="button" class="btn-tool btn-tool-print" onclick="toggleMenuImprimir(event)">
                     Imprimir ▼
@@ -29,118 +77,130 @@
                     <button type="button" onclick="imprimirCantidadTanques()">Cantidad en Tanques</button>
                 </div>
             </div>
-            <button class="btn-tool btn-tool-back" onclick="window.location.href='/'">Volver</button>
+            <button type="button" class="btn-tool btn-tool-back" onclick="window.location.href='/'">Volver</button>
         </div>
         <div class="toolstrip-group">
-            <span class="filtros-label">Filtros:</span>
-            <input type="text" id="input-buscar" placeholder="Buscar supervisor, operario..." onkeyup="aplicarFiltros()">
-            <input type="date" id="filtro-fecha" onchange="aplicarFiltros()">
+            <span id="estado-edicion-badge" class="sala-subtitulo">Modo: Nuevo Relevamiento</span>
         </div>
     </div>
 
-    <!-- Tabla Historial de Relevamientos (3 turnos del día por defecto) -->
-    <div class="tabla-container tabla-turnos-dia">
-        <table>
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>Fecha y Hora</th>
-                    <th>Supervisor</th>
-                    <th>Operario</th>
-                    <th>Tanques Medidos</th>
-                    <th>Total Stock (Kg)</th>
-                    <th>Acciones</th>
-                </tr>
-            </thead>
-            <tbody id="tbody-relevamientos">
-                <!-- Carga dinámica desde /api/ntanque -->
-            </tbody>
-        </table>
-    </div>
-
-    <!-- Visualización Gráfica: Sala de Tanques (del relevamiento seleccionado o último cargado) -->
+    <!-- 1. VISUALIZACIÓN GRÁFICA: SALA DE TANQUES (En tiempo real con lo que se carga abajo) -->
     <div class="sala-tanques-card">
         <div class="sala-header">
-            <h3 id="titulo-sala-tanques">Sala de Tanques — Estado Actual</h3>
-            <span id="subtitulo-sala-tanques" class="sala-subtitulo">Seleccione un relevamiento para visualizar niveles</span>
+            <h3 id="titulo-sala-tanques">Sala de Tanques — Vista en Tiempo Real</h3>
+            <span id="subtitulo-sala-tanques" class="sala-subtitulo">Se actualiza automáticamente al cargar niveles</span>
         </div>
         <div id="grid-sala-tanques" class="sala-tanques-grid">
             <!-- Cilindros verticales generados por JS -->
         </div>
     </div>
 
-    <!-- Modal de Carga y Modificación de Relevamiento -->
-    <div id="modal-tanques" class="modal" style="display: none;">
-        <div class="modal-content">
-            <div class="modal-header-bar">
-                <h3 id="modal-titulo">Nuevo Relevamiento de Tanques</h3>
-                <button type="button" class="btn-close-x" onclick="cerrarFormulario()">&times;</button>
+    <!-- 2. PLANILLA DE CARGA DIRECTA EN LA MISMA HOJA -->
+    <div class="panel-carga-inline">
+        <form id="form-tanques" onsubmit="guardarRelevamiento(event)">
+            <input type="hidden" id="relevamiento-id">
+
+            <div class="panel-carga-header">
+                <h3 id="titulo-form-inline">Carga de Relevamiento de Tanques</h3>
+                <button type="submit" class="btn-save">Guardar Relevamiento</button>
             </div>
 
-            <form id="form-tanques" onsubmit="guardarRelevamiento(event)">
-                <input type="hidden" id="relevamiento-id">
+            <!-- Cabecera -->
+            <div class="form-grid-cabecera">
+                <div class="form-group">
+                    <label>Fecha y Hora</label>
+                    <input type="datetime-local" id="fecha_hora" required onchange="actualizarVistaPreviaEnVivo()">
+                </div>
+                <div class="form-group">
+                    <label>Supervisor</label>
+                    <input type="text" id="supervisor" autocomplete="off" required oninput="actualizarVistaPreviaEnVivo()">
+                </div>
+                <div class="form-group">
+                    <label>Operario</label>
+                    <input type="text" id="operario" autocomplete="off" required oninput="actualizarVistaPreviaEnVivo()">
+                </div>
+            </div>
 
-                <div class="modal-body-scroll">
-                    <!-- 1. CABECERA DEL RELEVAMIENTO -->
-                    <div class="seccion-titulo">1. Datos del Relevamiento</div>
-                    <div class="form-grid-cabecera">
-                        <div class="form-group">
-                            <label>Fecha y Hora</label>
-                            <input type="datetime-local" id="fecha_hora" required>
-                        </div>
-                        <div class="form-group">
-                            <label>Supervisor</label>
-                            <input type="text" id="supervisor" autocomplete="off" placeholder="" required>
-                        </div>
-                        <div class="form-group">
-                            <label>Operario</label>
-                            <input type="text" id="operario" autocomplete="off" placeholder="" required>
-                        </div>
-                    </div>
+            <!-- Tabla de Medición por Tanque -->
+            <div class="tabla-modal-wrapper" style="margin-top: 10px;">
+                <table class="tabla-medicion">
+                    <thead>
+                        <tr>
+                            <th>TK</th>
+                            <th>Código</th>
+                            <th>Descripción</th>
+                            <th>Valor Medido</th>
+                            <th>N / CM</th>
+                            <th>N / %</th>
+                            <th>Cantidad (Kg)</th>
+                            <th>N° Conca</th>
+                            <th>Kg Conca / Manual</th>
+                            <th>TOTAL (Kg)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody-modal-tanques">
+                        <!-- 14 filas de tanques renderizadas dinámicamente -->
+                    </tbody>
+                    <tfoot>
+                        <tr class="fila-totales-modal">
+                            <td colspan="6" style="text-align: right;"><strong>TOTAL GENERAL EN PLANTA:</strong></td>
+                            <td id="total-cantidad-modal">0</td>
+                            <td></td>
+                            <td id="total-kg-manual-modal">0</td>
+                            <td id="total-general-modal" class="celda-total-verde">0</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
 
-                    <!-- 2. PLANILLA DE MEDICIÓN POR TANQUE -->
-                    <div class="seccion-titulo">2. Lectura de Niveles por Tanque</div>
-                    <div class="tabla-modal-wrapper">
-                        <table class="tabla-medicion">
-                            <thead>
-                                <tr>
-                                    <th>TK</th>
-                                    <th>Código</th>
-                                    <th>Descripción</th>
-                                    <th>Valor Medido</th>
-                                    <th>N / CM</th>
-                                    <th>N / %</th>
-                                    <th>Cantidad (Kg)</th>
-                                    <th>N° Conca</th>
-                                    <th>Kg Conca / Manual</th>
-                                    <th>TOTAL (Kg)</th>
-                                </tr>
-                            </thead>
-                            <tbody id="tbody-modal-tanques">
-                                <!-- 14 filas de tanques renderizadas dinámicamente -->
-                            </tbody>
-                            <tfoot>
-                                <tr class="fila-totales-modal">
-                                    <td colspan="6" style="text-align: right;"><strong>TOTAL GENERAL EN PLANTA:</strong></td>
-                                    <td id="total-cantidad-modal">0</td>
-                                    <td></td>
-                                    <td id="total-kg-manual-modal">0</td>
-                                    <td id="total-general-modal" class="celda-total-verde">0</td>
-                                </tr>
-                            </tfoot>
-                        </table>
-                    </div>
+            <div class="panel-carga-footer">
+                <button type="button" class="btn-cancel" onclick="prepararNuevoRelevamiento()">Limpiar Campos</button>
+                <button type="submit" class="btn-save">Guardar Relevamiento</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- MODAL 1: RELEVAMIENTOS ANTERIORES (Historial) -->
+    <div id="modal-historial-tanques" class="modal" style="display: none;">
+        <div class="modal-content modal-historial-box">
+            <div class="modal-header-bar">
+                <h3>Historial de Relevamientos Anteriores</h3>
+                <button type="button" class="btn-close-x" onclick="cerrarModalHistorial()">&times;</button>
+            </div>
+            <div class="modal-body-scroll">
+                <div class="filtros-modal-bar">
+                    <span class="filtros-label">Filtros:</span>
+                    <input type="text" id="input-buscar" placeholder="Buscar supervisor, operario..." onkeyup="renderizarTablaHistorial()">
+                    <input type="date" id="filtro-fecha" onchange="renderizarTablaHistorial()">
+                    <button type="button" class="btn-cancel" onclick="limpiarFiltrosHistorial()">Ver Todos</button>
                 </div>
 
-                <div class="modal-buttons">
-                    <button type="button" class="btn-cancel" onclick="cerrarFormulario()">Cancelar</button>
-                    <button type="submit" class="btn-save">Guardar Relevamiento</button>
+                <div class="tabla-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Fecha y Hora</th>
+                                <th>Supervisor</th>
+                                <th>Operario</th>
+                                <th>Tanques Medidos</th>
+                                <th>Total Stock (Kg)</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-relevamientos">
+                            <!-- Carga dinámica desde /api/ntanque -->
+                        </tbody>
+                    </table>
                 </div>
-            </form>
+            </div>
+            <div class="modal-buttons">
+                <button type="button" class="btn-cancel" onclick="cerrarModalHistorial()">Cerrar</button>
+            </div>
         </div>
     </div>
 
-    <!-- Modal de Vista Rápida / Detalle -->
+    <!-- MODAL 2: VISTA RÁPIDA / DETALLE DE PLANILLA ANTERIOR -->
     <div id="modal-detalle-tanques" class="modal" style="display: none;">
         <div class="modal-content modal-detalle-box">
             <div class="modal-header-bar">
@@ -245,6 +305,7 @@
 
         if (!cod) {
             inputDesc.value = '';
+            recalcularTablaModal();
             return;
         }
 
@@ -252,6 +313,11 @@
         if (encontrado) {
             inputDesc.value = encontrado.descripcion || '';
         }
+        recalcularTablaModal();
+    }
+
+    function esTanqueTipoConca(cfg) {
+        return cfg.altura === 0 && cfg.capacidad > 0;
     }
 
     function calcularFilaTanque(cfg, valorMedido, nroConca, kgManual) {
@@ -268,7 +334,8 @@
             nPct = Math.min(100, Math.max(0, (nCm / cfg.altura) * 100));
             cantidad = (cfg.capacidad / cfg.altura) * nCm;
         } else if (kgMan > 0 && cfg.capacidad > 0) {
-            nPct = Math.min(100, Math.max(0, (kgMan / cfg.capacidad) * 100));
+            // Tanques sin altura (ej. "blanco"): lógica idéntica a conca sobre su capacidad
+            nPct = Math.min(100, Math.max(10, (kgMan / cfg.capacidad) * 100));
         }
 
         const total = cantidad + kgMan;
@@ -293,14 +360,11 @@
             relevamientosGlobales = Array.isArray(json) ? json : (json.datos || []);
 
             if (relevamientosGlobales.length > 0) {
-                const ultimoId = idSeleccionado || relevamientosGlobales[0].id;
-                idSeleccionado = ultimoId;
-                renderizarTablaPrincipal();
-                await cargarDetalleEnSala(ultimoId);
-            } else {
-                renderizarTablaPrincipal();
-                renderizarSalaTanques([]);
+                idSeleccionado = relevamientosGlobales[0].id;
             }
+
+            renderizarTablaHistorial();
+            await prepararNuevoRelevamiento();
         } catch (err) {
             console.error("Error al cargar relevamientos de tanques:", err);
         }
@@ -308,7 +372,6 @@
 
     function formatearFechaHora(isoStr) {
         if (!isoStr) return '-';
-        // Extraer directo YYYY-MM-DD y HH:MM del string ISO sin conversión de zona horaria
         const match = String(isoStr).match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
         if (match) {
             const [, yyyy, mm, dd, hh, min] = match;
@@ -324,86 +387,74 @@
         return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
     }
 
-    function renderizarTablaPrincipal() {
-        const tbody = document.getElementById('tbody-relevamientos');
-        if (!tbody) return;
-        tbody.innerHTML = '';
-
-        const texto = document.getElementById('input-buscar')?.value.toLowerCase().trim() || '';
-        const fecha = document.getElementById('filtro-fecha')?.value || '';
-        const hayFiltroActivo = Boolean(texto || fecha);
-
-        let fechaFormateada = '';
-        if (fecha) {
-            const [y, m, d] = fecha.split('-');
-            fechaFormateada = `${d}/${m}/${y}`;
-        }
-
-        let listaMostrar = relevamientosGlobales;
-        if (!hayFiltroActivo) {
-            listaMostrar = relevamientosGlobales.slice(0, 3);
-        } else {
-            listaMostrar = relevamientosGlobales.filter(item => {
-                const fStr = formatearFechaHora(item.fecha_hora).toLowerCase();
-                const supStr = (item.supervisor || '').toLowerCase();
-                const opStr = (item.operario || '').toLowerCase();
-                const okTexto = !texto || fStr.includes(texto) || supStr.includes(texto) || opStr.includes(texto);
-                const okFecha = !fechaFormateada || fStr.includes(fechaFormateada);
-                return okTexto && okFecha;
-            });
-        }
-
-        listaMostrar.forEach(item => {
-            const tr = document.createElement('tr');
-            tr.onclick = () => seleccionarFila(tr, item.id);
-            if (idSeleccionado === item.id) tr.classList.add('fila-seleccionada');
-
-            const totalTexto = item.total_kg
-                ? `${Number(item.total_kg).toLocaleString('es-AR')} kg`
-                : 'Ver detalle';
-
-            tr.innerHTML = `
-                <td><strong>#${item.id}</strong></td>
-                <td>${formatearFechaHora(item.fecha_hora)}</td>
-                <td><strong>${item.supervisor}</strong></td>
-                <td>${item.operario}</td>
-                <td>${item.tanques_medidos || 0} / ${CONFIG_TANQUES.length}</td>
-                <td><strong>${totalTexto}</strong></td>
-                <td>
-                    <button type="button" class="btn-ver" onclick="event.stopPropagation(); verDetalleRelevamiento(${item.id})">Ver Planilla</button>
-                </td>
-            `;
-            tbody.appendChild(tr);
-        });
+    function obtenerFechaHoraActualLocal() {
+        const ahora = new Date();
+        const yyyy = ahora.getFullYear();
+        const mm = String(ahora.getMonth() + 1).padStart(2, '0');
+        const dd = String(ahora.getDate()).padStart(2, '0');
+        const hh = String(ahora.getHours()).padStart(2, '0');
+        const min = String(ahora.getMinutes()).padStart(2, '0');
+        return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
     }
 
-    async function seleccionarFila(trElement, id) {
-        document.querySelectorAll('#tbody-relevamientos tr').forEach(r => r.classList.remove('fila-seleccionada'));
-        idSeleccionado = id;
-        trElement.classList.add('fila-seleccionada');
-        await cargarDetalleEnSala(id);
+    // Inicializa la planilla principal precargando los códigos/productos del último relevamiento
+    async function prepararNuevoRelevamiento() {
+        document.getElementById('form-tanques').reset();
+        document.getElementById('relevamiento-id').value = '';
+        document.getElementById('fecha_hora').value = obtenerFechaHoraActualLocal();
+        document.getElementById('titulo-form-inline').innerText = 'Nuevo Relevamiento de Tanques';
+        document.getElementById('estado-edicion-badge').innerText = 'Modo: Nuevo Relevamiento';
+
+        let detallesBase = [];
+        if (relevamientosGlobales.length > 0) {
+            try {
+                const resUlt = await fetch(`/api/ntanque/${relevamientosGlobales[0].id}`);
+                if (resUlt.ok) {
+                    const jsonUlt = await resUlt.json();
+                    detallesBase = jsonUlt.datos?.detalles || [];
+                }
+            } catch (err) {
+                console.error("Error al precargar datos del último relevamiento:", err);
+            }
+        }
+
+        construirFilasModal(detallesBase);
     }
 
-    async function cargarDetalleEnSala(id) {
+    // Carga un relevamiento existente en la pantalla principal para verlo o editarlo
+    async function cargarRelevamientoEnPantalla(id) {
         try {
             const res = await fetch(`/api/ntanque/${id}`);
-            if (!res.ok) return;
+            if (!res.ok) throw new Error("No se pudo cargar el relevamiento");
             const json = await res.json();
             const reg = json.datos;
-            if (!reg) return;
 
-            document.getElementById('titulo-sala-tanques').innerText = `Sala de Tanques — Relevamiento #${reg.id}`;
-            document.getElementById('subtitulo-sala-tanques').innerText =
-                `${formatearFechaHora(reg.fecha_hora)} | Supervisor: ${reg.supervisor} | Operario: ${reg.operario}`;
+            idSeleccionado = reg.id;
+            document.getElementById('relevamiento-id').value = reg.id;
+            if (reg.fecha_hora) {
+                const match = String(reg.fecha_hora).match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+                if (match) {
+                    document.getElementById('fecha_hora').value = `${match[1]}T${match[2]}`;
+                }
+            }
+            document.getElementById('supervisor').value = reg.supervisor || '';
+            document.getElementById('operario').value = reg.operario || '';
+            document.getElementById('titulo-form-inline').innerText = `Editando Relevamiento #${reg.id}`;
+            document.getElementById('estado-edicion-badge').innerText = `Editando #${reg.id}`;
 
-            renderizarSalaTanques(reg.detalles || []);
+            construirFilasModal(reg.detalles || []);
+            cerrarModalHistorial();
         } catch (err) {
-            console.error("Error al cargar gráfico de sala:", err);
+            console.error("Error al cargar relevamiento:", err);
+            alert("No se pudo cargar el relevamiento seleccionado.");
         }
     }
 
     function tieneConcaConChocolate(det) {
         if (!det) return false;
+        const nombreTk = String(det.tanque || '').trim().toLowerCase();
+        if (nombreTk === 'blanco') return false;
+
         const nroConca = det.nro_conca;
         const kgMan = parseFloat(det.kg_manual) || 0;
         const desc = String(det.descripcion || '').trim().toLowerCase();
@@ -426,12 +477,20 @@
             const calc = calcularFilaTanque(cfg, det.valor_medido, det.nro_conca, det.kg_manual);
             const descCorta = det.descripcion ? det.descripcion : 'Sin producto';
             const conConca = tieneConcaConChocolate(det);
+            const esTipoConca = esTanqueTipoConca(cfg);
 
-            // Si tiene conca aparte, en el cilindro del tanque mostramos la cantidad propia del tanque
-            const kgEnTanque = conConca ? calc.cantidad : calc.total;
-            const pctEnTanque = (det.valor_medido !== null && det.valor_medido !== "" && cfg.altura > 0)
-                ? calc.nPct
-                : (conConca ? 0 : calc.nPct);
+            let kgEnTanque = 0;
+            let pctEnTanque = 0;
+
+            if (esTipoConca) {
+                kgEnTanque = calc.kgManual;
+                pctEnTanque = calc.nPct;
+            } else {
+                kgEnTanque = conConca ? calc.cantidad : calc.total;
+                pctEnTanque = (det.valor_medido !== null && det.valor_medido !== "" && cfg.altura > 0)
+                    ? calc.nPct
+                    : (conConca ? 0 : calc.nPct);
+            }
 
             const col = document.createElement('div');
             col.className = 'tanque-visual-item';
@@ -449,7 +508,7 @@
             grid.appendChild(col);
         });
 
-        // 2. Renderizar las concas que contengan chocolate
+        // 2. Renderizar las concas que contengan chocolate (excluyendo "blanco")
         detalles.forEach(det => {
             if (!tieneConcaConChocolate(det)) return;
 
@@ -498,7 +557,7 @@
             tr.innerHTML = `
                 <td class="celda-tk"><strong>${cfg.tanque}</strong></td>
                 <td><input type="text" list="datalist-codigos-tanques" class="inp-tabla inp-cod" value="${codigoVal}" placeholder="-" oninput="buscarDescripcionPorCodigo(this)" onchange="buscarDescripcionPorCodigo(this)"></td>
-                <td><input type="text" class="inp-tabla inp-desc" value="${descVal}" placeholder="-"></td>
+                <td><input type="text" class="inp-tabla inp-desc" value="${descVal}" placeholder="-" oninput="actualizarVistaPreviaEnVivo()"></td>
                 <td><input type="number" step="0.01" class="inp-tabla inp-medido" value="${medidoVal}" placeholder="-" oninput="recalcularTablaModal()"></td>
                 <td class="celda-calc celda-ncm">-</td>
                 <td class="celda-calc celda-npct">-</td>
@@ -513,117 +572,7 @@
         recalcularTablaModal();
     }
 
-    function recalcularTablaModal() {
-        const filas = document.querySelectorAll('#tbody-modal-tanques tr');
-        let sumaCantidad = 0;
-        let sumaKgManual = 0;
-        let sumaTotal = 0;
-
-        filas.forEach(tr => {
-            const idx = parseInt(tr.dataset.index, 10);
-            const cfg = CONFIG_TANQUES[idx];
-
-            const valMedido = tr.querySelector('.inp-medido').value;
-            const nroConca = tr.querySelector('.inp-conca').value;
-            const kgManual = tr.querySelector('.inp-kg-man').value;
-
-            const calc = calcularFilaTanque(cfg, valMedido, nroConca, kgManual);
-
-            tr.querySelector('.celda-ncm').innerText = calc.nCm !== null ? calc.nCm : '-';
-            tr.querySelector('.celda-npct').innerText = calc.nCm !== null ? `${calc.nPct}%` : '-';
-            tr.querySelector('.celda-cant').innerText = calc.cantidad > 0 ? calc.cantidad.toLocaleString('es-AR') : '-';
-            tr.querySelector('.celda-total-fila').innerText = calc.total > 0 ? calc.total.toLocaleString('es-AR') : '-';
-
-            sumaCantidad += calc.cantidad;
-            sumaKgManual += calc.kgManual;
-            sumaTotal += calc.total;
-        });
-
-        document.getElementById('total-cantidad-modal').innerText = sumaCantidad.toLocaleString('es-AR');
-        document.getElementById('total-kg-manual-modal').innerText = sumaKgManual.toLocaleString('es-AR');
-        document.getElementById('total-general-modal').innerText = `${sumaTotal.toLocaleString('es-AR')} kg`;
-    }
-
-    function obtenerFechaHoraActualLocal() {
-        const ahora = new Date();
-        const yyyy = ahora.getFullYear();
-        const mm = String(ahora.getMonth() + 1).padStart(2, '0');
-        const dd = String(ahora.getDate()).padStart(2, '0');
-        const hh = String(ahora.getHours()).padStart(2, '0');
-        const min = String(ahora.getMinutes()).padStart(2, '0');
-        return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
-    }
-
-    async function abrirFormulario() {
-        document.getElementById('form-tanques').reset();
-        document.getElementById('relevamiento-id').value = '';
-        document.getElementById('fecha_hora').value = obtenerFechaHoraActualLocal();
-        document.getElementById('modal-titulo').innerText = 'Nuevo Relevamiento de Tanques';
-
-        if (catalogoCodigos.length === 0) {
-            await cargarCatalogoCodigos();
-        }
-
-        let detallesBase = [];
-        if (relevamientosGlobales.length > 0) {
-            try {
-                const resUlt = await fetch(`/api/ntanque/${relevamientosGlobales[0].id}`);
-                if (resUlt.ok) {
-                    const jsonUlt = await resUlt.json();
-                    detallesBase = jsonUlt.datos?.detalles || [];
-                }
-            } catch (err) {
-                console.error("Error al precargar datos del último relevamiento:", err);
-            }
-        }
-
-        construirFilasModal(detallesBase);
-        document.getElementById('modal-tanques').style.display = 'flex';
-    }
-
-    async function modificarSeleccionado() {
-        if (!idSeleccionado) {
-            alert("Seleccione un relevamiento de la tabla para modificar.");
-            return;
-        }
-
-        try {
-            if (catalogoCodigos.length === 0) {
-                await cargarCatalogoCodigos();
-            }
-
-            const res = await fetch(`/api/ntanque/${idSeleccionado}`);
-            if (!res.ok) throw new Error("No se pudo cargar el relevamiento");
-            const json = await res.json();
-            const reg = json.datos;
-
-            document.getElementById('relevamiento-id').value = reg.id;
-            if (reg.fecha_hora) {
-                const match = String(reg.fecha_hora).match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
-                if (match) {
-                    document.getElementById('fecha_hora').value = `${match[1]}T${match[2]}`;
-                }
-            }
-            document.getElementById('supervisor').value = reg.supervisor || '';
-            document.getElementById('operario').value = reg.operario || '';
-            document.getElementById('modal-titulo').innerText = `Modificar Relevamiento #${reg.id}`;
-
-            construirFilasModal(reg.detalles || []);
-            document.getElementById('modal-tanques').style.display = 'flex';
-        } catch (err) {
-            console.error("Error al abrir edición:", err);
-            alert("No se pudo cargar el relevamiento seleccionado.");
-        }
-    }
-
-    function cerrarFormulario() {
-        document.getElementById('modal-tanques').style.display = 'none';
-    }
-
-    async function guardarRelevamiento(e) {
-        e.preventDefault();
-
-        const idEdit = document.getElementById('relevamiento-id').value;
+    function obtenerDetallesDesdeFormulario() {
         const filas = document.querySelectorAll('#tbody-modal-tanques tr');
         const detalles = [];
 
@@ -647,6 +596,64 @@
             });
         });
 
+        return detalles;
+    }
+
+    function actualizarVistaPreviaEnVivo() {
+        const idEdit = document.getElementById('relevamiento-id').value;
+        const fh = formatearFechaHora(document.getElementById('fecha_hora').value);
+        const sup = document.getElementById('supervisor').value.trim() || '-';
+        const op = document.getElementById('operario').value.trim() || '-';
+
+        document.getElementById('titulo-sala-tanques').innerText = idEdit
+            ? `Sala de Tanques — Relevamiento #${idEdit}`
+            : `Sala de Tanques — Vista en Tiempo Real`;
+        document.getElementById('subtitulo-sala-tanques').innerText =
+            `${fh} | Supervisor: ${sup} | Operario: ${op}`;
+
+        const detallesActuales = obtenerDetallesDesdeFormulario();
+        renderizarSalaTanques(detallesActuales);
+    }
+
+    function recalcularTablaModal() {
+        const filas = document.querySelectorAll('#tbody-modal-tanques tr');
+        let sumaCantidad = 0;
+        let sumaKgManual = 0;
+        let sumaTotal = 0;
+
+        filas.forEach(tr => {
+            const idx = parseInt(tr.dataset.index, 10);
+            const cfg = CONFIG_TANQUES[idx];
+
+            const valMedido = tr.querySelector('.inp-medido').value;
+            const nroConca = tr.querySelector('.inp-conca').value;
+            const kgManual = tr.querySelector('.inp-kg-man').value;
+
+            const calc = calcularFilaTanque(cfg, valMedido, nroConca, kgManual);
+
+            tr.querySelector('.celda-ncm').innerText = calc.nCm !== null ? calc.nCm : '-';
+            tr.querySelector('.celda-npct').innerText = (calc.nCm !== null || (esTanqueTipoConca(cfg) && calc.kgManual > 0)) ? `${calc.nPct}%` : '-';
+            tr.querySelector('.celda-cant').innerText = calc.cantidad > 0 ? calc.cantidad.toLocaleString('es-AR') : '-';
+            tr.querySelector('.celda-total-fila').innerText = calc.total > 0 ? calc.total.toLocaleString('es-AR') : '-';
+
+            sumaCantidad += calc.cantidad;
+            sumaKgManual += calc.kgManual;
+            sumaTotal += calc.total;
+        });
+
+        document.getElementById('total-cantidad-modal').innerText = sumaCantidad.toLocaleString('es-AR');
+        document.getElementById('total-kg-manual-modal').innerText = sumaKgManual.toLocaleString('es-AR');
+        document.getElementById('total-general-modal').innerText = `${sumaTotal.toLocaleString('es-AR')} kg`;
+
+        actualizarVistaPreviaEnVivo();
+    }
+
+    async function guardarRelevamiento(e) {
+        e.preventDefault();
+
+        const idEdit = document.getElementById('relevamiento-id').value;
+        const detalles = obtenerDetallesDesdeFormulario();
+
         const payload = {
             fecha_hora: document.getElementById('fecha_hora').value,
             supervisor: document.getElementById('supervisor').value.trim(),
@@ -667,10 +674,10 @@
 
             if (res.ok) {
                 const respJson = await res.json();
+                alert(esEdicion ? "Relevamiento actualizado correctamente." : "Relevamiento guardado correctamente.");
                 if (!esEdicion && respJson.id) {
                     idSeleccionado = respJson.id;
                 }
-                cerrarFormulario();
                 await cargarRelevamientos();
             } else {
                 const errTxt = await res.text();
@@ -682,18 +689,81 @@
         }
     }
 
-    async function eliminarSeleccionado() {
-        if (!idSeleccionado) {
-            alert("Seleccione un relevamiento de la tabla para eliminar.");
-            return;
+    // --- FUNCIONES DEL MODAL DE RELEVAMIENTOS ANTERIORES ---
+    function abrirModalHistorial() {
+        renderizarTablaHistorial();
+        document.getElementById('modal-historial-tanques').style.display = 'flex';
+    }
+
+    function cerrarModalHistorial() {
+        document.getElementById('modal-historial-tanques').style.display = 'none';
+    }
+
+    function limpiarFiltrosHistorial() {
+        document.getElementById('input-buscar').value = '';
+        document.getElementById('filtro-fecha').value = '';
+        renderizarTablaHistorial();
+    }
+
+    function renderizarTablaHistorial() {
+        const tbody = document.getElementById('tbody-relevamientos');
+        if (!tbody) return;
+        tbody.innerHTML = '';
+
+        const texto = document.getElementById('input-buscar')?.value.toLowerCase().trim() || '';
+        const fecha = document.getElementById('filtro-fecha')?.value || '';
+
+        let fechaFormateada = '';
+        if (fecha) {
+            const [y, m, d] = fecha.split('-');
+            fechaFormateada = `${d}/${m}/${y}`;
         }
-        if (!confirm(`¿Seguro que desea eliminar el relevamiento #${idSeleccionado}?`)) return;
+
+        const listaMostrar = relevamientosGlobales.filter(item => {
+            const fStr = formatearFechaHora(item.fecha_hora).toLowerCase();
+            const supStr = (item.supervisor || '').toLowerCase();
+            const opStr = (item.operario || '').toLowerCase();
+            const okTexto = !texto || fStr.includes(texto) || supStr.includes(texto) || opStr.includes(texto);
+            const okFecha = !fechaFormateada || fStr.includes(fechaFormateada);
+            return okTexto && okFecha;
+        });
+
+        listaMostrar.forEach(item => {
+            const tr = document.createElement('tr');
+            const totalTexto = item.total_kg
+                ? `${Number(item.total_kg).toLocaleString('es-AR')} kg`
+                : 'Ver detalle';
+
+            tr.innerHTML = `
+                <td><strong>#${item.id}</strong></td>
+                <td>${formatearFechaHora(item.fecha_hora)}</td>
+                <td><strong>${item.supervisor}</strong></td>
+                <td>${item.operario}</td>
+                <td>${item.tanques_medidos || 0} / ${CONFIG_TANQUES.length}</td>
+                <td><strong>${totalTexto}</strong></td>
+                <td style="display: flex; gap: 5px;">
+                    <button type="button" class="btn-ver" onclick="verDetalleRelevamiento(${item.id})">Ver Planilla</button>
+                    <button type="button" class="btn-tool" style="padding: 4px 8px; font-size: 12px;" onclick="cargarRelevamientoEnPantalla(${item.id})">Cargar / Editar</button>
+                    <button type="button" class="btn-tool btn-tool-delete" style="padding: 4px 8px; font-size: 12px;" onclick="eliminarRelevamientoPorId(${item.id})">Eliminar</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    async function eliminarRelevamientoPorId(id) {
+        if (!confirm(`¿Seguro que desea eliminar el relevamiento #${id}?`)) return;
 
         try {
-            const res = await fetch(`/api/ntanque/${idSeleccionado}`, { method: 'DELETE' });
+            const res = await fetch(`/api/ntanque/${id}`, { method: 'DELETE' });
             if (res.ok) {
-                idSeleccionado = null;
-                await cargarRelevamientos();
+                if (idSeleccionado === id) idSeleccionado = null;
+                const resList = await fetch('/api/ntanque');
+                if (resList.ok) {
+                    const json = await resList.json();
+                    relevamientosGlobales = Array.isArray(json) ? json : (json.datos || []);
+                }
+                renderizarTablaHistorial();
             } else {
                 alert("No se pudo eliminar el relevamiento.");
             }
@@ -728,7 +798,7 @@
                     <td>${det.descripcion || '-'}</td>
                     <td>${det.valor_medido !== null && det.valor_medido !== undefined ? det.valor_medido : '-'}</td>
                     <td class="celda-calc">${calc.nCm !== null ? calc.nCm : '-'}</td>
-                    <td class="celda-calc">${calc.nCm !== null ? calc.nPct + '%' : '-'}</td>
+                    <td class="celda-calc">${(calc.nCm !== null || (esTanqueTipoConca(cfg) && calc.kgManual > 0)) ? calc.nPct + '%' : '-'}</td>
                     <td>${calc.cantidad > 0 ? calc.cantidad.toLocaleString('es-AR') : '-'}</td>
                     <td>${det.nro_conca || '-'}</td>
                     <td>${calc.kgManual > 0 ? calc.kgManual.toLocaleString('es-AR') : '-'}</td>
@@ -749,10 +819,6 @@
         document.getElementById('modal-detalle-tanques').style.display = 'none';
     }
 
-    function aplicarFiltros() {
-        renderizarTablaPrincipal();
-    }
-
     function toggleMenuImprimir(event) {
         event.stopPropagation();
         const menu = document.getElementById('menu-imprimir');
@@ -767,7 +833,7 @@
     async function abrirPdf(url) {
         const ventana = window.open('', '_blank');
         try {
-            const resp = await fetch(url); // el interceptor de seguridad.js agrega X-Usuario
+            const resp = await fetch(url);
             if (!resp.ok) {
                 const err = await resp.json().catch(() => ({}));
                 if (ventana) ventana.close();
@@ -789,11 +855,12 @@
 
     function imprimirCantidadTanques() {
         document.getElementById('menu-imprimir').style.display = 'none';
-        if (!idSeleccionado) {
-            alert("Seleccione un relevamiento de la tabla para imprimir la cantidad en tanques.");
+        const idActual = document.getElementById('relevamiento-id').value || idSeleccionado;
+        if (!idActual) {
+            alert("No hay ningún relevamiento guardado para imprimir.");
             return;
         }
-        abrirPdf(`/api/ntanque/pdf/cantidad/${idSeleccionado}`);
+        abrirPdf(`/api/ntanque/pdf/cantidad/${idActual}`);
     }
 </script>
 </body>
