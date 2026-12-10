@@ -538,28 +538,8 @@
     }
 
     function calcularKgRealesDesdeInput(valorIngresado, pesoPromUnid, teorico) {
-        const cantidad = parseFloat(valorIngresado) || 0;
-        if (!teorico) return cantidad;
-
-        const uxb = parseFloat(teorico.uxb) || 0;
-        const pesoTeorico = parseFloat(teorico.peso) || 0;
-        const pesoManual = parseFloat(pesoPromUnid) || 0;
-
-        // Caso 1: Producto medido directo en Kg (peso = 1 y uxb = 1 en tabla teóricos)
-        if (uxb === 1 && pesoTeorico === 1) {
-            return cantidad;
-        }
-
-        // Caso 2: Producto medido en Unidades (uxb = 1 y peso cargado)
-        if (uxb === 1) {
-            const pesoUnit = pesoManual > 0 ? pesoManual : pesoTeorico;
-            return pesoUnit > 0 ? (cantidad * pesoUnit) : cantidad;
-        }
-
-        // Caso 3: Producto medido en Cajas / Bultos (uxb > 1 y peso cargado)
-        const pesoUnit = pesoManual > 0 ? pesoManual : pesoTeorico;
-        const factorBulto = (uxb > 0 ? uxb : 1) * pesoUnit;
-        return factorBulto > 0 ? (cantidad * factorBulto) : cantidad;
+        // Registro directo en Kg: devolvemos el valor sin volver a multiplicar por uxb * peso
+        return parseFloat(valorIngresado) || 0;
     }
 
     function calcularMetricasBase({
@@ -575,25 +555,26 @@
         dotacionRealItem
     }) {
         const hsTrab = parseFloat(horasTrabajadas) || 0;
-        const cant = parseFloat(cantidadIngresada) || 0;
+        const kgReales = calcularKgRealesDesdeInput(cantidadIngresada, pesoPromUnid, teorico);
         const decKg = parseFloat(decomisoKg) || 0;
         const repKg = parseFloat(reprocesoKg) || 0;
         const scrKg = parseFloat(scrapKg) || 0;
         const minDet = parseFloat(minutosDetencion) || 0;
 
-        const kgReales = calcularKgRealesDesdeInput(cant, pesoPromUnid, teorico);
-
         let kgTeorico = 0;
         let dotTeorica = parseFloat(dotacionTeoricaItem) || 0;
-        let ctFlexPorBulto = 0;
+        let flexPorBulto = 0;
+        let pesoPorBulto = 1;
 
         if (teorico) {
             const peso = parseFloat(teorico.peso) || 0;
             const uxb = parseFloat(teorico.uxb) || 0;
             const bultosHora = parseFloat(teorico.bultos_hora) || 0;
-            ctFlexPorBulto = parseFloat(teorico.ct_flex) || 0;
+            flexPorBulto = parseFloat(teorico.flex_unid_kg || teorico.ct_flex) || 0;
 
+            pesoPorBulto = (uxb > 0 && peso > 0) ? (uxb * peso) : 1;
             kgTeorico = uxb * peso * bultosHora * hsTrab;
+
             if (dotTeorica <= 0) {
                 dotTeorica = parseFloat(teorico.dotacion) || 0;
             }
@@ -608,8 +589,10 @@
         const reprocesoPct = kgTeorico > 0 ? ((repKg / kgTeorico) * 100) : 0;
         const decomisoPct = kgTeorico > 0 ? ((decKg / kgTeorico) * 100) : 0;
 
-        // Scrap: si hay ct_flex usa consumo teórico de film; si ct_flex es 0, calcula sobre Kg Reales
-        const ctFlexKg = cant * ctFlexPorBulto;
+        // Para Scrap con flex_unid_kg, convertimos los kgReales a bultos equivalentes (kgReales / pesoPorBulto)
+        const bultosEquivalentes = pesoPorBulto > 0 ? (kgReales / pesoPorBulto) : kgReales;
+        const ctFlexKg = bultosEquivalentes * flexPorBulto;
+
         let scrapPct = 0;
         if (scrKg > 0) {
             if (ctFlexKg > 0) {
