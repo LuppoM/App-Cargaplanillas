@@ -541,17 +541,25 @@
         const cantidad = parseFloat(valorIngresado) || 0;
         if (!teorico) return cantidad;
 
-        const uxb = parseFloat(teorico.uxb) || 1;
-        const peso = (parseFloat(pesoPromUnid) > 0)
-            ? parseFloat(pesoPromUnid)
-            : (parseFloat(teorico.peso) || 0);
+        const uxb = parseFloat(teorico.uxb) || 0;
+        const pesoTeorico = parseFloat(teorico.peso) || 0;
+        const pesoManual = parseFloat(pesoPromUnid) || 0;
 
-        const pesoPorBulto = uxb * peso;
-        if (pesoPorBulto > 0) {
-            return cantidad * pesoPorBulto;
+        // Caso 1: Producto medido directo en Kg (peso = 1 y uxb = 1 en tabla teóricos)
+        if (uxb === 1 && pesoTeorico === 1) {
+            return cantidad;
         }
 
-        return cantidad;
+        // Caso 2: Producto medido en Unidades (uxb = 1 y peso cargado)
+        if (uxb === 1) {
+            const pesoUnit = pesoManual > 0 ? pesoManual : pesoTeorico;
+            return pesoUnit > 0 ? (cantidad * pesoUnit) : cantidad;
+        }
+
+        // Caso 3: Producto medido en Cajas / Bultos (uxb > 1 y peso cargado)
+        const pesoUnit = pesoManual > 0 ? pesoManual : pesoTeorico;
+        const factorBulto = (uxb > 0 ? uxb : 1) * pesoUnit;
+        return factorBulto > 0 ? (cantidad * factorBulto) : cantidad;
     }
 
     function calcularMetricasBase({
@@ -595,16 +603,23 @@
             ? (parseFloat(dotacionRealItem) || 0)
             : dotTeorica;
 
-        // Fórmulas exactas del Excel (informe diario)
+        // Eficiencia, Reproceso y Decomiso sobre Kg Teórico
         const eficRealPct = kgTeorico > 0 ? ((kgReales / kgTeorico) * 100) : 0;
         const reprocesoPct = kgTeorico > 0 ? ((repKg / kgTeorico) * 100) : 0;
         const decomisoPct = kgTeorico > 0 ? ((decKg / kgTeorico) * 100) : 0;
 
+        // Scrap: si hay ct_flex usa consumo teórico de film; si ct_flex es 0, calcula sobre Kg Reales
         const ctFlexKg = cant * ctFlexPorBulto;
-        const scrapPct = (scrKg + ctFlexKg) > 0
-            ? ((scrKg / (scrKg + ctFlexKg)) * 100)
-            : (kgReales > 0 && scrKg > 0 ? ((scrKg / kgReales) * 100) : 0);
+        let scrapPct = 0;
+        if (scrKg > 0) {
+            if (ctFlexKg > 0) {
+                scrapPct = (scrKg / (scrKg + ctFlexKg)) * 100;
+            } else if (kgReales > 0) {
+                scrapPct = (scrKg / kgReales) * 100;
+            }
+        }
 
+        // Incidencia de detenciones (minDet en minutos)
         const hsDetencion = minDet / 60;
         const incidenciaPct = hsTrab > 0 ? ((hsDetencion / hsTrab) * 100) : 0;
         const rendimientoPct = eficRealPct * (1 - (incidenciaPct / 100));

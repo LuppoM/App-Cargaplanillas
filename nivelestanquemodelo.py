@@ -1,6 +1,6 @@
 from psycopg2.extras import RealDictCursor
 from conexion import obtener_conexion
-
+from typing import Optional
 
 def obtener_relevamientos():
     """Devuelve el historial de relevamientos ordenados del más reciente al más antiguo."""
@@ -23,7 +23,7 @@ def obtener_relevamientos():
             return cur.fetchall()
 
 
-def obtener_codigos_tanques(planta: str | None = None):
+def obtener_codigos_tanques(planta: Optional[str] = None):
     """Trae los códigos únicos y sus descripciones desde la tabla de teóricos."""
     with obtener_conexion() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
