@@ -538,8 +538,28 @@
     }
 
     function calcularKgRealesDesdeInput(valorIngresado, pesoPromUnid, teorico) {
-        // Registro directo en Kg: devolvemos el valor sin volver a multiplicar por uxb * peso
-        return parseFloat(valorIngresado) || 0;
+        const cantidad = parseFloat(valorIngresado) || 0;
+        if (!teorico) return cantidad;
+
+        const uxb = parseFloat(teorico.uxb) || 0;
+        const pesoTeorico = parseFloat(teorico.peso) || 0;
+        const pesoManual = parseFloat(pesoPromUnid) || 0;
+
+        // 1. Producto medido directo en Kg (uxb = 1 y peso = 1)
+        if (uxb === 1 && pesoTeorico === 1) {
+            return cantidad;
+        }
+
+        // 2. Producto medido en Unidades (uxb = 1 y peso unitario cargado)
+        if (uxb === 1) {
+            const pesoUnit = pesoManual > 0 ? pesoManual : pesoTeorico;
+            return pesoUnit > 0 ? (cantidad * pesoUnit) : cantidad;
+        }
+
+        // 3. Producto medido en Cajas / Bultos (uxb > 1)
+        const pesoUnit = pesoManual > 0 ? pesoManual : pesoTeorico;
+        const factorBulto = (uxb > 0 ? uxb : 1) * pesoUnit;
+        return factorBulto > 0 ? (cantidad * factorBulto) : cantidad;
     }
 
     function calcularMetricasBase({
@@ -555,25 +575,26 @@
         dotacionRealItem
     }) {
         const hsTrab = parseFloat(horasTrabajadas) || 0;
-        const kgReales = calcularKgRealesDesdeInput(cantidadIngresada, pesoPromUnid, teorico);
+        const cant = parseFloat(cantidadIngresada) || 0;
         const decKg = parseFloat(decomisoKg) || 0;
         const repKg = parseFloat(reprocesoKg) || 0;
         const scrKg = parseFloat(scrapKg) || 0;
         const minDet = parseFloat(minutosDetencion) || 0;
 
+        const kgReales = calcularKgRealesDesdeInput(cant, pesoPromUnid, teorico);
+
         let kgTeorico = 0;
         let dotTeorica = parseFloat(dotacionTeoricaItem) || 0;
-        let flexPorBulto = 0;
-        let pesoPorBulto = 1;
+        let flexUnidKg = 0;
 
         if (teorico) {
             const peso = parseFloat(teorico.peso) || 0;
             const uxb = parseFloat(teorico.uxb) || 0;
             const bultosHora = parseFloat(teorico.bultos_hora) || 0;
-            flexPorBulto = parseFloat(teorico.flex_unid_kg || teorico.ct_flex) || 0;
+            const kgTeoricosHora = parseFloat(teorico.kg_teoricos) || (uxb * peso * bultosHora);
 
-            pesoPorBulto = (uxb > 0 && peso > 0) ? (uxb * peso) : 1;
-            kgTeorico = uxb * peso * bultosHora * hsTrab;
+            flexUnidKg = parseFloat(teorico.flex_unid_kg ?? teorico.ct_flex) || 0;
+            kgTeorico = kgTeoricosHora * hsTrab;
 
             if (dotTeorica <= 0) {
                 dotTeorica = parseFloat(teorico.dotacion) || 0;
@@ -584,25 +605,26 @@
             ? (parseFloat(dotacionRealItem) || 0)
             : dotTeorica;
 
-        // Eficiencia, Reproceso y Decomiso sobre Kg Teórico
+        // 1. Eficiencia: Kg Reales / Kg Teóricos
         const eficRealPct = kgTeorico > 0 ? ((kgReales / kgTeorico) * 100) : 0;
-        const reprocesoPct = kgTeorico > 0 ? ((repKg / kgTeorico) * 100) : 0;
-        const decomisoPct = kgTeorico > 0 ? ((decKg / kgTeorico) * 100) : 0;
 
-        // Para Scrap con flex_unid_kg, convertimos los kgReales a bultos equivalentes (kgReales / pesoPorBulto)
-        const bultosEquivalentes = pesoPorBulto > 0 ? (kgReales / pesoPorBulto) : kgReales;
-        const ctFlexKg = bultosEquivalentes * flexPorBulto;
+        // 2. Reproceso y Decomiso: sobre Kg Reales
+        const reprocesoPct = kgReales > 0 ? ((repKg / kgReales) * 100) : 0;
+        const decomisoPct = kgReales > 0 ? ((decKg / kgReales) * 100) : 0;
 
+        // 3. Scrap: Scrap / (Scrap + Consumo Flexible)
+        // Consumo Flexible = Bultos producidos * FlexUnid(kg)
+        const consumoFlexibleKg = cant * flexUnidKg;
         let scrapPct = 0;
         if (scrKg > 0) {
-            if (ctFlexKg > 0) {
-                scrapPct = (scrKg / (scrKg + ctFlexKg)) * 100;
+            if (consumoFlexibleKg > 0) {
+                scrapPct = (scrKg / (scrKg + consumoFlexibleKg)) * 100;
             } else if (kgReales > 0) {
                 scrapPct = (scrKg / kgReales) * 100;
             }
         }
 
-        // Incidencia de detenciones (minDet en minutos)
+        // 4. Incidencia de detenciones (minDet en minutos)
         const hsDetencion = minDet / 60;
         const incidenciaPct = hsTrab > 0 ? ((hsDetencion / hsTrab) * 100) : 0;
         const rendimientoPct = eficRealPct * (1 - (incidenciaPct / 100));
