@@ -693,7 +693,7 @@ def generar_pdf_informe_planillas(
             round(hs_prog * dot_teor, 2),                                 # AN: HH x FI
             dot_real,                                                     # AO: Dotación Real
             reg.get("id") or "",                                          # AP: Nº DE REGISTRO
-            f"=N{r}*(1-AL{r})",                                           # AQ: % RENDIMIENTO
+            f"=N{r}+P{r}+R{r}+X{r}+AL{r}",                                # AQ: % RENDIMIENTO,                                           # AQ: % RENDIMIENTO
         ]
 
         for col_idx, val in enumerate(row_values, start=1):

@@ -412,6 +412,23 @@
             });
         }
 
+        // Recálculo en vivo al editar producción, mermas o dotación
+        const camposProduccion = [
+            'kg_cajas_reales',
+            'peso_promedio_unid_kg',
+            'decomiso_kg',
+            'reproceso_kg',
+            'scrap_flex_kg',
+            'dotacion_real'
+        ];
+        camposProduccion.forEach(idCampo => {
+            const el = document.getElementById(idCampo);
+            if (el) {
+                el.addEventListener('input', calcularKPIsEnTiempoReal);
+                el.addEventListener('change', calcularKPIsEnTiempoReal);
+            }
+        });
+
         // Enganchar eventos del buscador y filtro de fecha automáticamente
         const inputBuscar = document.getElementById('input-buscar');
         if (inputBuscar) {
@@ -627,7 +644,10 @@
         // 4. Incidencia de detenciones (minDet en minutos)
         const hsDetencion = minDet / 60;
         const incidenciaPct = hsTrab > 0 ? ((hsDetencion / hsTrab) * 100) : 0;
-        const rendimientoPct = eficRealPct * (1 - (incidenciaPct / 100));
+
+        // 5. Rendimiento: Eficiencia Real % + Mermas % (Decomiso + Reproceso + Scrap) + Incidencia %
+        const mermaTotalPct = decomisoPct + reprocesoPct + scrapPct;
+        const rendimientoPct = eficRealPct + mermaTotalPct + incidenciaPct;
 
         return {
             kgReales,
@@ -683,6 +703,7 @@
             decomisoPct: m.decomisoPct.toFixed(2),
             scrapPct: m.scrapPct.toFixed(2),
             incidenciaPct: m.incidenciaPct.toFixed(1),
+            rendimientoPct: m.rendimientoPct.toFixed(1),
             dotTeorica: m.dotTeorica,
             dotReal: m.dotReal,
             hhReal: hhReal.toFixed(1),
@@ -1125,7 +1146,7 @@
         });
 
         const payload = {
-            fecha: isoADmy(document.getElementById('fecha').value),
+            fecha: dmyAIso(document.getElementById('fecha').value),
             planta: plantaActual,
             turno: document.getElementById('turno').value,
             centro_trabajo: sectorVal,
