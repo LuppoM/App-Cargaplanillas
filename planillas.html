@@ -419,7 +419,8 @@
             'decomiso_kg',
             'reproceso_kg',
             'scrap_flex_kg',
-            'dotacion_real'
+            'dotacion_real',
+            'dotacion_teorica'
         ];
         camposProduccion.forEach(idCampo => {
             const el = document.getElementById(idCampo);
@@ -600,8 +601,15 @@
 
         const kgReales = calcularKgRealesDesdeInput(cant, pesoPromUnid, teorico);
 
+        // Priorizar siempre la dotación del maestro teórico si existe; si no, usar la del registro
+        const dotTeoricaMaestro = teorico ? (parseFloat(teorico.dotacion) || 0) : 0;
+        const dotTeorica = dotTeoricaMaestro > 0 ? dotTeoricaMaestro : (parseFloat(dotacionTeoricaItem) || 0);
+
+        const dotReal = (dotacionRealItem !== null && dotacionRealItem !== undefined && String(dotacionRealItem).trim() !== "")
+            ? (parseFloat(dotacionRealItem) || 0)
+            : 0;
+
         let kgTeorico = 0;
-        let dotTeorica = parseFloat(dotacionTeoricaItem) || 0;
         let flexUnidKg = 0;
 
         if (teorico) {
@@ -611,16 +619,15 @@
             const kgTeoricosHora = parseFloat(teorico.kg_teoricos) || (uxb * peso * bultosHora);
 
             flexUnidKg = parseFloat(teorico.flex_unid_kg ?? teorico.ct_flex) || 0;
-            kgTeorico = kgTeoricosHora * hsTrab;
 
-            if (dotTeorica <= 0) {
-                dotTeorica = parseFloat(teorico.dotacion) || 0;
+            // Fórmula idéntica a Excel:
+            // =SI(DotReal > 0; (KgTeoricosHora * Horas * DotReal / DotTeorica); (KgTeoricosHora * Horas))
+            if (dotReal > 0 && dotTeorica > 0) {
+                kgTeorico = kgTeoricosHora * hsTrab * (dotReal / dotTeorica);
+            } else {
+                kgTeorico = kgTeoricosHora * hsTrab;
             }
         }
-
-        const dotReal = (dotacionRealItem !== null && dotacionRealItem !== undefined && dotacionRealItem !== "")
-            ? (parseFloat(dotacionRealItem) || 0)
-            : dotTeorica;
 
         // 1. Eficiencia: Kg Reales / Kg Teóricos
         const eficRealPct = kgTeorico > 0 ? ((kgReales / kgTeorico) * 100) : 0;
@@ -630,7 +637,6 @@
         const decomisoPct = kgReales > 0 ? ((decKg / kgReales) * 100) : 0;
 
         // 3. Scrap: Scrap / (Scrap + Consumo Flexible)
-        // Consumo Flexible = Bultos producidos * FlexUnid(kg)
         const consumoFlexibleKg = cant * flexUnidKg;
         let scrapPct = 0;
         if (scrKg > 0) {
@@ -645,7 +651,7 @@
         const hsDetencion = minDet / 60;
         const incidenciaPct = hsTrab > 0 ? ((hsDetencion / hsTrab) * 100) : 0;
 
-        // 5. Rendimiento: Eficiencia Real % + Mermas % (Decomiso + Reproceso + Scrap) + Incidencia %
+        // 5. Rendimiento: Eficiencia Real % + Mermas % + Incidencia %
         const mermaTotalPct = decomisoPct + reprocesoPct + scrapPct;
         const rendimientoPct = eficRealPct + mermaTotalPct + incidenciaPct;
 
@@ -659,7 +665,7 @@
             incidenciaPct,
             rendimientoPct,
             dotTeorica,
-            dotReal
+            dotReal: dotReal > 0 ? dotReal : dotTeorica
         };
     }
 
@@ -781,7 +787,6 @@
         const inputFecha = document.getElementById("fecha");
         const selectTurno = document.getElementById("turno");
 
-        // <input type="date"> siempre exige YYYY-MM-DD internamente
         if (inputFecha) inputFecha.value = `${yyyy}-${mm}-${dd}`;
         if (selectTurno) selectTurno.value = turno;
     }
@@ -797,13 +802,11 @@
         const filtrados = datosGlobales.filter(p => {
             if (String(p.planta).toLowerCase().trim() !== plantaActual) return false;
 
-            // Filtro local por fecha (soporta YYYY-MM-DD y DD/MM/YYYY)
             if (fechaFiltroIso) {
                 const fechaItemIso = dmyAIso(p.fecha);
                 if (fechaItemIso !== fechaFiltroIso) return false;
             }
 
-            // Filtro local por texto (ID, sector, código o turno)
             if (textoBusqueda) {
                 const matchId = String(p.id || '').toLowerCase().includes(textoBusqueda);
                 const matchSector = String(p.centro_trabajo || '').toLowerCase().includes(textoBusqueda);
@@ -842,7 +845,7 @@
                 <td>${kpi.reprocesoPct}%</td>
                 <td>${kpi.scrapPct}%</td>
                 <td>${kpi.incidenciaPct}%</td>
-                <td>${item.dotacion_real || item.dotacion_teorica}</td>
+                <td>${kpi.dotReal}</td>
                 <td>
                     <button type="button" class="btn-edit" onclick="event.stopPropagation(); verDetenciones(${item.id})">Detenciones</button>
                 </td>
@@ -991,7 +994,7 @@
         let r = datosGlobales.find(p => Number(p.id) === idNum) || null;
 
         try {
-            if (!listaSectoresGlobal || listaSectoresGlobal.length === 0) {
+            if (!listaSectoresGlobal || listaSectoresGlobal.length === 0 || !listaTeoricosGlobal || listaTeoricosGlobal.length === 0) {
                 await cargarBaseDatosAuxiliares();
             }
 
@@ -1029,8 +1032,13 @@
         document.getElementById('codigo').value = r.codigo || '';
         buscarDescripcionYTeoricoAuto();
 
+        // Respaldo: solo usar dotacion_teorica guardada en planilla si el maestro teórico no la definió
+        const teoricoActual = obtenerTeoricoValido(r.codigo, selectSec.value);
+        if (!teoricoActual || !(parseFloat(teoricoActual.dotacion) > 0)) {
+            document.getElementById('dotacion_teorica').value = r.dotacion_teorica ?? 0;
+        }
+
         document.getElementById('horas_trabajadas').value = r.horas_trabajadas ?? 0;
-        document.getElementById('dotacion_teorica').value = r.dotacion_teorica ?? 0;
         document.getElementById('dotacion_real').value = r.dotacion_real ?? '';
 
         document.getElementById('kg_cajas_reales').value = r.kg_cajas_reales ?? 0;
@@ -1114,7 +1122,8 @@
         }
 
         const idEdit = document.getElementById('planilla-id').value;
-        const dotTeorica = parseFloat(document.getElementById('dotacion_teorica').value) || 0;
+        const dotTeoricaMaestro = parseFloat(teoricoExacto.dotacion) || 0;
+        const dotTeorica = dotTeoricaMaestro > 0 ? dotTeoricaMaestro : (parseFloat(document.getElementById('dotacion_teorica').value) || 0);
         const dotRealVal = document.getElementById('dotacion_real').value;
 
         const mapDetenciones = [
@@ -1193,9 +1202,7 @@
 
     function aplicarFiltros() {
         clearTimeout(timerBusqueda);
-        // Filtrado instantáneo en pantalla mientras se escribe
         renderizarTabla();
-        // Consulta al servidor con debounce para traer coincidencias de toda la base
         timerBusqueda = setTimeout(() => {
             paginaActual = 0;
             idSeleccionado = null;
