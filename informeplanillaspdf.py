@@ -415,123 +415,126 @@ def _construir_workbook_desde_cero() -> openpyxl.Workbook:
     ws_graf.add_chart(c3, "A20")
 
     return wb
+
+
 def _preservar_slicers_desde_plantilla(plantilla_path: str, xlsx_generado: BytesIO) -> BytesIO:
-        """Copia los XML de segmentadores (slicers) desde Plantilla.xlsx al archivo guardado por openpyxl."""
-        xlsx_generado.seek(0)
-        out_final = BytesIO()
+    """Copia los XML de segmentadores (slicers) desde Plantilla.xlsx al archivo guardado por openpyxl."""
+    xlsx_generado.seek(0)
+    out_final = BytesIO()
 
-        with zipfile.ZipFile(plantilla_path, "r") as z_tpl, zipfile.ZipFile(xlsx_generado, "r") as z_gen:
-            slicer_files = [
-                f for f in z_tpl.namelist()
-                if f.startswith("xl/slicers/") or f.startswith("xl/slicerCaches/")
-            ]
-            if not slicer_files:
-                xlsx_generado.seek(0)
-                return xlsx_generado
+    with zipfile.ZipFile(plantilla_path, "r") as z_tpl, zipfile.ZipFile(xlsx_generado, "r") as z_gen:
+        slicer_files = [
+            f for f in z_tpl.namelist()
+            if f.startswith("xl/slicers/") or f.startswith("xl/slicerCaches/")
+        ]
+        if not slicer_files:
+            xlsx_generado.seek(0)
+            return xlsx_generado
 
-            # 1. Leer Content_Types de la plantilla y del generado
-            ct_tpl = ET.fromstring(z_tpl.read("[Content_Types].xml"))
-            ct_gen = ET.fromstring(z_gen.read("[Content_Types].xml"))
-            ns_ct = {"ct": "http://schemas.openxmlformats.org/package/2006/content-types"}
+        # 1. Leer Content_Types de la plantilla y del generado
+        ct_tpl = ET.fromstring(z_tpl.read("[Content_Types].xml"))
+        ct_gen = ET.fromstring(z_gen.read("[Content_Types].xml"))
+        ns_ct = {"ct": "http://schemas.openxmlformats.org/package/2006/content-types"}
 
-            overrides_gen = {el.attrib.get("PartName") for el in ct_gen.findall("ct:Override", ns_ct)}
-            for el in ct_tpl.findall("ct:Override", ns_ct):
-                part = el.attrib.get("PartName", "")
-                if ("/xl/slicers/" in part or "/xl/slicerCaches/" in part) and part not in overrides_gen:
-                    ct_gen.append(el)
+        overrides_gen = {el.attrib.get("PartName") for el in ct_gen.findall("ct:Override", ns_ct)}
+        for el in ct_tpl.findall("ct:Override", ns_ct):
+            part = el.attrib.get("PartName", "")
+            if ("/xl/slicers/" in part or "/xl/slicerCaches/" in part) and part not in overrides_gen:
+                ct_gen.append(el)
 
-            # 2. Leer workbook.xml y workbook.xml.rels para registrar slicerCaches
-            wb_tpl = ET.fromstring(z_tpl.read("xl/workbook.xml"))
-            wb_gen = ET.fromstring(z_gen.read("xl/workbook.xml"))
-            rels_tpl = ET.fromstring(z_tpl.read("xl/_rels/workbook.xml.rels"))
-            rels_gen = ET.fromstring(z_gen.read("xl/_rels/workbook.xml.rels"))
+        # 2. Leer workbook.xml y workbook.xml.rels para registrar slicerCaches
+        wb_tpl = ET.fromstring(z_tpl.read("xl/workbook.xml"))
+        wb_gen = ET.fromstring(z_gen.read("xl/workbook.xml"))
+        rels_tpl = ET.fromstring(z_tpl.read("xl/_rels/workbook.xml.rels"))
+        rels_gen = ET.fromstring(z_gen.read("xl/_rels/workbook.xml.rels"))
 
-            ns_rel = "http://schemas.openxmlformats.org/package/2006/relationships"
-            existing_rids = {r.attrib.get("Id") for r in rels_gen.findall(f"{{{ns_rel}}}Relationship")}
-            max_rid = max(
-                [int(rid[3:]) for rid in existing_rids if rid and rid.startswith("rId") and rid[3:].isdigit()] + [0]
-            )
+        ns_rel = "http://schemas.openxmlformats.org/package/2006/relationships"
+        existing_rids = {r.attrib.get("Id") for r in rels_gen.findall(f"{{{ns_rel}}}Relationship")}
+        max_rid = max(
+            [int(rid[3:]) for rid in existing_rids if rid and rid.startswith("rId") and rid[3:].isdigit()] + [0]
+        )
 
-            rid_map: Dict[str, str] = {}
-            for rel in rels_tpl.findall(f"{{{ns_rel}}}Relationship"):
-                rtype = rel.attrib.get("Type", "")
-                if "slicerCache" in rtype:
-                    old_id = rel.attrib["Id"]
-                    max_rid += 1
-                    new_id = f"rId{max_rid}"
-                    rid_map[old_id] = new_id
-                    rel.attrib["Id"] = new_id
-                    rels_gen.append(rel)
+        rid_map: Dict[str, str] = {}
+        for rel in rels_tpl.findall(f"{{{ns_rel}}}Relationship"):
+            rtype = rel.attrib.get("Type", "")
+            if "slicerCache" in rtype:
+                old_id = rel.attrib["Id"]
+                max_rid += 1
+                new_id = f"rId{max_rid}"
+                rid_map[old_id] = new_id
+                rel.attrib["Id"] = new_id
+                rels_gen.append(rel)
 
-            # Copiar <extLst> con slicerCaches desde workbook.xml de la plantilla
-            ns_r_doc = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-            for ext_lst in wb_tpl.findall("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"):
-                for ext in list(ext_lst):
-                    if "slicerCaches" in ext.tag or any("slicerCache" in c.tag for c in ext):
-                        for sc in ext.iter():
-                            old_rid = sc.attrib.get(f"{{{ns_r_doc}}}id")
-                            if old_rid in rid_map:
-                                sc.attrib[f"{{{ns_r_doc}}}id"] = rid_map[old_rid]
-                        target_ext_lst = wb_gen.find("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst")
-                        if target_ext_lst is None:
-                            target_ext_lst = ET.SubElement(
-                                wb_gen, "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"
-                            )
-                        target_ext_lst.append(ext)
+        # Copiar <extLst> con slicerCaches desde workbook.xml de la plantilla
+        ns_r_doc = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        for ext_lst in wb_tpl.findall("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"):
+            for ext in list(ext_lst):
+                if "slicerCaches" in ext.tag or any("slicerCache" in c.tag for c in ext):
+                    for sc in ext.iter():
+                        old_rid = sc.attrib.get(f"{{{ns_r_doc}}}id")
+                        if old_rid in rid_map:
+                            sc.attrib[f"{{{ns_r_doc}}}id"] = rid_map[old_rid]
+                    target_ext_lst = wb_gen.find("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst")
+                    if target_ext_lst is None:
+                        target_ext_lst = ET.SubElement(
+                            wb_gen, "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"
+                        )
+                    target_ext_lst.append(ext)
 
-            # 3. Vincular el slicer en la hoja GRAFICOS (sheet1.xml)
-            sheet1_tpl = ET.fromstring(z_tpl.read("xl/worksheets/sheet1.xml"))
-            sheet1_gen = ET.fromstring(z_gen.read("xl/worksheets/sheet1.xml"))
-            s1_rels_tpl = ET.fromstring(z_tpl.read("xl/worksheets/_rels/sheet1.xml.rels"))
-            s1_rels_gen = ET.fromstring(z_gen.read("xl/worksheets/_rels/sheet1.xml.rels"))
+        # 3. Vincular el slicer en la hoja GRAFICOS (sheet1.xml)
+        sheet1_tpl = ET.fromstring(z_tpl.read("xl/worksheets/sheet1.xml"))
+        sheet1_gen = ET.fromstring(z_gen.read("xl/worksheets/sheet1.xml"))
+        s1_rels_tpl = ET.fromstring(z_tpl.read("xl/worksheets/_rels/sheet1.xml.rels"))
+        s1_rels_gen = ET.fromstring(z_gen.read("xl/worksheets/_rels/sheet1.xml.rels"))
 
-            s1_existing = {r.attrib.get("Id") for r in s1_rels_gen.findall(f"{{{ns_rel}}}Relationship")}
-            s1_max = max(
-                [int(rid[3:]) for rid in s1_existing if rid and rid.startswith("rId") and rid[3:].isdigit()] + [0]
-            )
-            s1_rid_map: Dict[str, str] = {}
-            for rel in s1_rels_tpl.findall(f"{{{ns_rel}}}Relationship"):
-                if "slicer" in rel.attrib.get("Type", ""):
-                    old_id = rel.attrib["Id"]
-                    s1_max += 1
-                    new_id = f"rId{s1_max}"
-                    s1_rid_map[old_id] = new_id
-                    rel.attrib["Id"] = new_id
-                    s1_rels_gen.append(rel)
+        s1_existing = {r.attrib.get("Id") for r in s1_rels_gen.findall(f"{{{ns_rel}}}Relationship")}
+        s1_max = max(
+            [int(rid[3:]) for rid in s1_existing if rid and rid.startswith("rId") and rid[3:].isdigit()] + [0]
+        )
+        s1_rid_map: Dict[str, str] = {}
+        for rel in s1_rels_tpl.findall(f"{{{ns_rel}}}Relationship"):
+            if "slicer" in rel.attrib.get("Type", ""):
+                old_id = rel.attrib["Id"]
+                s1_max += 1
+                new_id = f"rId{s1_max}"
+                s1_rid_map[old_id] = new_id
+                rel.attrib["Id"] = new_id
+                s1_rels_gen.append(rel)
 
-            for ext_lst in sheet1_tpl.findall("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"):
-                for ext in list(ext_lst):
-                    if "slicerList" in ext.tag or any("slicer" in c.tag for c in ext):
-                        for sl in ext.iter():
-                            old_rid = sl.attrib.get(f"{{{ns_r_doc}}}id")
-                            if old_rid in s1_rid_map:
-                                sl.attrib[f"{{{ns_r_doc}}}id"] = s1_rid_map[old_rid]
-                        t_ext_lst = sheet1_gen.find("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst")
-                        if t_ext_lst is None:
-                            t_ext_lst = ET.SubElement(
-                                sheet1_gen, "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"
-                            )
-                        t_ext_lst.append(ext)
+        for ext_lst in sheet1_tpl.findall("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"):
+            for ext in list(ext_lst):
+                if "slicerList" in ext.tag or any("slicer" in c.tag for c in ext):
+                    for sl in ext.iter():
+                        old_rid = sl.attrib.get(f"{{{ns_r_doc}}}id")
+                        if old_rid in s1_rid_map:
+                            sl.attrib[f"{{{ns_r_doc}}}id"] = s1_rid_map[old_rid]
+                    t_ext_lst = sheet1_gen.find("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst")
+                    if t_ext_lst is None:
+                        t_ext_lst = ET.SubElement(
+                            sheet1_gen, "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"
+                        )
+                    t_ext_lst.append(ext)
 
-            # 4. Escribir el ZIP final con los archivos intactos
-            reemplazos = {
-                "[Content_Types].xml": ET.tostring(ct_gen, encoding="utf-8", xml_declaration=True),
-                "xl/workbook.xml": ET.tostring(wb_gen, encoding="utf-8", xml_declaration=True),
-                "xl/_rels/workbook.xml.rels": ET.tostring(rels_gen, encoding="utf-8", xml_declaration=True),
-                "xl/worksheets/sheet1.xml": ET.tostring(sheet1_gen, encoding="utf-8", xml_declaration=True),
-                "xl/worksheets/_rels/sheet1.xml.rels": ET.tostring(s1_rels_gen, encoding="utf-8", xml_declaration=True),
-            }
+        # 4. Escribir el ZIP final con los archivos intactos
+        reemplazos = {
+            "[Content_Types].xml": ET.tostring(ct_gen, encoding="utf-8", xml_declaration=True),
+            "xl/workbook.xml": ET.tostring(wb_gen, encoding="utf-8", xml_declaration=True),
+            "xl/_rels/workbook.xml.rels": ET.tostring(rels_gen, encoding="utf-8", xml_declaration=True),
+            "xl/worksheets/sheet1.xml": ET.tostring(sheet1_gen, encoding="utf-8", xml_declaration=True),
+            "xl/worksheets/_rels/sheet1.xml.rels": ET.tostring(s1_rels_gen, encoding="utf-8", xml_declaration=True),
+        }
 
-            with zipfile.ZipFile(out_final, "w", zipfile.ZIP_DEFLATED) as z_out:
-                for item in z_gen.infolist():
-                    data = reemplazos.get(item.filename, z_gen.read(item.filename))
-                    z_out.writestr(item, data)
-                for sf in slicer_files:
-                    if sf not in z_gen.namelist():
-                        z_out.writestr(sf, z_tpl.read(sf))
+        with zipfile.ZipFile(out_final, "w", zipfile.ZIP_DEFLATED) as z_out:
+            for item in z_gen.infolist():
+                data = reemplazos.get(item.filename, z_gen.read(item.filename))
+                z_out.writestr(item, data)
+            for sf in slicer_files:
+                if sf not in z_gen.namelist():
+                    z_out.writestr(sf, z_tpl.read(sf))
 
-        out_final.seek(0)
-        return out_final
+    out_final.seek(0)
+    return out_final
+
 
 def generar_pdf_informe_planillas(
     registros: List[Dict[str, Any]],
@@ -614,15 +617,20 @@ def generar_pdf_informe_planillas(
         peso_prom = float(reg.get("peso_promedio_unid_kg") or 0)
         scrap_kg = float(reg.get("scrap_flex_kg") or 0)
 
-        dot_teor = float(reg.get("dotacion_teorica") or 0)
+        teorico = _buscar_teorico(teoricos, codigo_raw, linea)
+
+        # Priorizar siempre la dotación teórica vigente del maestro de teóricos si existe
+        dot_teor_maestro = float(teorico.get("dotacion") or 0) if teorico else 0.0
+        dot_teor = dot_teor_maestro if dot_teor_maestro > 0 else float(reg.get("dotacion_teorica") or 0)
+
         dot_real_raw = reg.get("dotacion_real")
         dot_real = (
             float(dot_real_raw)
             if dot_real_raw is not None and str(dot_real_raw).strip() != ""
-            else dot_teor
+            else 0.0
         )
+        dot_real_efectiva = dot_real if dot_real > 0 else dot_teor
 
-        teorico = _buscar_teorico(teoricos, codigo_raw, linea)
         descripcion = ""
         marca = "Palmesano"
         tipo = str(reg.get("tipo") or "SE").strip().upper()
@@ -637,6 +645,7 @@ def generar_pdf_informe_planillas(
             uxb = float(teorico.get("uxb") or 0)
             peso_t = float(teorico.get("peso") or 0)
             bultos_h = float(teorico.get("bultos_hora") or 0)
+            kg_teoricos_hora = float(teorico.get("kg_teoricos") or 0) or (uxb * peso_t * bultos_h)
 
             tipo_t = str(teorico.get("tipo") or teorico.get("tipo_producto") or "").strip().upper()
             if tipo_t in ("MP", "PT", "SE"):
@@ -650,12 +659,17 @@ def generar_pdf_informe_planillas(
             if peso_por_bulto > 0:
                 prod_kg = prod_bu * peso_por_bulto
 
-            kg_teorico = uxb * peso_t * bultos_h * hs_prog
+            # Fórmula idéntica a Excel:
+            # =SI(DotReal>0; (KgTeoricosHora * Horas * DotReal / DotTeorica); (KgTeoricosHora * Horas))
+            if dot_real > 0 and dot_teor > 0:
+                kg_teorico = kg_teoricos_hora * hs_prog * (dot_real / dot_teor)
+            else:
+                kg_teorico = kg_teoricos_hora * hs_prog
 
             if peso_prom > 0 and peso_t > 0 and uxb > 1:
                 desvio_peso = round((peso_prom - peso_t) * uxb * prod_bu, 4)
 
-            ct_unit = float(teorico.get("ct_flex") or teorico.get("consumo_flex") or 0)
+            ct_unit = float(teorico.get("flex_unid_kg") or teorico.get("ct_flex") or teorico.get("consumo_flex") or 0)
             if ct_unit > 0:
                 ct_flex = round(ct_unit * prod_bu, 4)
 
@@ -689,11 +703,11 @@ def generar_pdf_informe_planillas(
             *deten_vals,                                                  # Y..AJ: 12 detenciones
             f"=SUM(Y{r}:AJ{r})",                                          # AK: Total Deten
             f"=IF(D{r}>0, AK{r}/(D{r}*60), 0)",                           # AL: % In
-            round(hs_prog * dot_real, 2),                                 # AM: HH x HR
+            round(hs_prog * dot_real_efectiva, 2),                        # AM: HH x HR
             round(hs_prog * dot_teor, 2),                                 # AN: HH x FI
-            dot_real,                                                     # AO: Dotación Real
+            dot_real_efectiva,                                            # AO: Dotación Real
             reg.get("id") or "",                                          # AP: Nº DE REGISTRO
-            f"=N{r}+P{r}+R{r}+X{r}+AL{r}",                                # AQ: % RENDIMIENTO,                                           # AQ: % RENDIMIENTO
+            f"=N{r}+P{r}+R{r}+X{r}+AL{r}",                                # AQ: % RENDIMIENTO
         ]
 
         for col_idx, val in enumerate(row_values, start=1):
