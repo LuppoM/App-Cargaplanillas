@@ -5,25 +5,35 @@ from datetime import datetime
 from io import BytesIO
 from typing import Any, Dict, List, Optional
 
-import openpyxl
-from openpyxl.chart import BarChart, Reference
-from openpyxl.chart.label import DataLabelList
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter
+from reportlab.graphics.charts.barcharts import HorizontalBarChart, VerticalBarChart
+from reportlab.graphics.shapes import Drawing, String
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import (
+    PageBreak,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
 
 DETENCIONES_INFO = [
-    ("detencion_mecanico", "Mecánico", 1, "Fallas mecánicas o ajustes en equipos."),
-    ("detencion_electrico", "Eléctrico", 2, "Problemas eléctricos o electrónicos en equipos."),
-    ("detencion_produccion", "Producción", 3, "Errores operativos o fallas de ejecución."),
-    ("detencion_programacion", "Programación", 4, "Cambios de producto o configuración de línea."),
-    ("detencion_calidad", "Calidad", 5, "Parada por desvíos de calidad en producto o insumo."),
-    ("detencion_limpieza", "Limpieza", 6, "Limpieza y sanitización de línea o sector."),
-    ("detencion_desarrollo", "Desarrollo", 7, "Falta de especificación técnica o receta."),
-    ("detencion_abastecimiento", "Abastecimiento", 8, "Falta de materia prima o insumos."),
-    ("detencion_suministro", "Suministro", 9, "Fallas en energía, agua, aire comprimido o vapor."),
-    ("detencion_alistamiento", "Alistamiento", 10, "Preparación previa al arranque de producción."),
-    ("detencion_rrhh", "RRHH", 11, "Capacitaciones, auditorías o falta de personal."),
-    ("detencion_refrigerio", "Refrigerio", 12, "Tiempo destinado a refrigerio del personal."),
+    ("detencion_mecanico", "Mecánico", 1),
+    ("detencion_electrico", "Eléctrico", 2),
+    ("detencion_produccion", "Producción", 3),
+    ("detencion_programacion", "Programación", 4),
+    ("detencion_calidad", "Calidad", 5),
+    ("detencion_limpieza", "Limpieza", 6),
+    ("detencion_desarrollo", "Desarrollo", 7),
+    ("detencion_abastecimiento", "Abastecimiento", 8),
+    ("detencion_suministro", "Suministro", 9),
+    ("detencion_alistamiento", "Alistamiento", 10),
+    ("detencion_rrhh", "RRHH", 11),
+    ("detencion_refrigerio", "Refrigerio", 12),
 ]
 
 ORDEN_COLS_TABLA_DETEN = [
@@ -39,52 +49,6 @@ ORDEN_COLS_TABLA_DETEN = [
     "detencion_alistamiento",
     "detencion_rrhh",
     "detencion_suministro",
-]
-
-HEADERS_TABLA = [
-    "Mes",                      # A (1)
-    "Fecha",                    # B (2)
-    "TURNO",                    # C (3)
-    "H/Prog",                   # D (4)
-    "Linea",                    # E (5)
-    "Familia",                  # F (6)
-    "Marca",                    # G (7)
-    "TIPO",                     # H (8)
-    "Codigo",                   # I (9)
-    "Descripcion del Producto", # J (10)
-    "Produccion BU",            # K (11)
-    "KG/ T",                    # L (12)
-    "Produccion KG",            # M (13)
-    "% Eficiencia",             # N (14)
-    "Reproceso KG",             # O (15)
-    "% Reproceso",              # P (16)
-    "Decomiso KG",              # Q (17)
-    "% Decomiso",               # R (18)
-    "Peso Promedio",            # S (19)
-    "KG Desvio Peso",           # T (20)
-    "% Desvio Peso",            # U (21)
-    "Scrap KG",                 # V (22)
-    "CT de Flex KG",            # W (23)
-    "% Scrap",                  # X (24)
-    "Producción",               # Y (25)
-    "Refrigerio",               # Z (26)
-    "Mecánico",                 # AA (27)
-    "Eléctrico",                # AB (28)
-    "Calidad",                  # AC (29)
-    "Programación",             # AD (30)
-    "Limpieza",                 # AE (31)
-    "Abastecimiento",           # AF (32)
-    "Desarrollo",               # AG (33)
-    "Alistamiento",             # AH (34)
-    "RRHH",                     # AI (35)
-    "Suministro",               # AJ (36)
-    "Total Deten (min)",        # AK (37)
-    "% Incidencia",             # AL (38)
-    "HH x HR",                  # AM (39)
-    "HH x FI",                  # AN (40)
-    "Dotación Real",            # AO (41)
-    "Nº DE REGISTRO",           # AP (42)
-    "% RENDIMIENTO",            # AQ (43)
 ]
 
 
@@ -105,6 +69,13 @@ def _fecha_a_iso(fecha_val: Any) -> str:
     return str(fecha_val or "").strip()[:10]
 
 
+def _fecha_a_dmy(fecha_val: Any) -> str:
+    dt = _parse_fecha_dt(fecha_val)
+    if isinstance(dt, datetime):
+        return dt.strftime("%d/%m/%Y")
+    return str(fecha_val or "").strip()[:10]
+
+
 def _normalizar_familia_planta(planta_val: Any) -> str:
     p = str(planta_val or "").strip().lower()
     if p in ("chocolate", "chocolates"):
@@ -112,6 +83,11 @@ def _normalizar_familia_planta(planta_val: Any) -> str:
     if p in ("golosina", "golosinas"):
         return "Golosinas"
     return str(planta_val or "").strip().capitalize()
+
+
+def _fmt_num(val: float, dec: int = 1) -> str:
+    s = f"{val:,.{dec}f}"
+    return s.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
@@ -138,7 +114,6 @@ def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
     if db_url:
         if db_url.startswith("postgres://"):
             db_url = db_url.replace("postgres://", "postgresql://", 1)
-
         try:
             import psycopg2  # type: ignore
             from psycopg2.extras import RealDictCursor  # type: ignore
@@ -161,25 +136,6 @@ def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
         except Exception:
             pass
 
-        try:
-            import psycopg  # type: ignore
-            from psycopg.rows import dict_row  # type: ignore
-
-            with psycopg.connect(db_url, row_factory=dict_row) as conn:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        "SELECT table_name FROM information_schema.tables "
-                        "WHERE table_schema = 'public' AND table_name ILIKE '%teorico%'"
-                    )
-                    tbl = cur.fetchone()
-                    if tbl and tbl.get("table_name"):
-                        cur.execute(f'SELECT * FROM "{tbl["table_name"]}"')
-                        rows = [dict(r) for r in cur.fetchall()]
-                        if rows:
-                            return rows
-        except Exception:
-            pass
-
     base_dir = os.path.dirname(os.path.abspath(__file__))
     for fname in os.listdir(base_dir):
         if fname.endswith((".db", ".sqlite", ".sqlite3")):
@@ -199,7 +155,6 @@ def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
                 conn.close()
             except Exception:
                 pass
-
     return []
 
 
@@ -207,7 +162,6 @@ def _cargar_registros_ambas_plantas(fecha_desde: str, fecha_hasta: str) -> List[
     f_desde = _fecha_a_iso(fecha_desde)
     f_hasta = _fecha_a_iso(fecha_hasta)
     todos: List[Dict[str, Any]] = []
-
     try:
         import planillasmodelo  # type: ignore
 
@@ -222,7 +176,6 @@ def _cargar_registros_ambas_plantas(fecha_desde: str, fecha_hasta: str) -> List[
                     todos.append(r)
     except Exception:
         pass
-
     return todos
 
 
@@ -247,6 +200,105 @@ def _buscar_teorico(
         if str(t.get("codigo") or "").strip().lower() == cod:
             return t
     return None
+
+
+def _crear_grafico_barras_horizontal(
+    titulo: str,
+    etiquetas: List[str],
+    valores: List[float],
+    color_barra: str = "#1E3A5F",
+    sufijo: str = "%",
+    ancho: float = 265 * mm,
+    alto: float = 68 * mm,
+) -> Drawing:
+    d = Drawing(ancho, alto)
+    d.add(String(4, alto - 12, titulo, fontName="Helvetica-Bold", fontSize=9.5, fillColor=colors.HexColor("#1E3A5F")))
+
+    if not etiquetas:
+        etiquetas = ["Sin datos"]
+        valores = [0.0]
+
+    # Invertir orden para que el mayor quede arriba
+    etiquetas_inv = list(reversed(etiquetas))
+    valores_inv = list(reversed(valores))
+
+    bc = HorizontalBarChart()
+    bc.x = 95 * mm
+    bc.y = 10 * mm
+    bc.width = ancho - 115 * mm
+    bc.height = alto - 24 * mm
+    bc.data = [valores_inv]
+    bc.categoryAxis.categoryNames = etiquetas_inv
+    bc.categoryAxis.labels.fontName = "Helvetica"
+    bc.categoryAxis.labels.fontSize = 7.5
+    bc.categoryAxis.labels.dx = -4
+    bc.valueAxis.valueMin = 0
+    max_val = max(valores_inv) if valores_inv else 10.0
+    bc.valueAxis.valueMax = max(max_val * 1.22, 10.0)
+    bc.valueAxis.labels.fontName = "Helvetica"
+    bc.valueAxis.labels.fontSize = 7
+    bc.valueAxis.visibleGrid = True
+    bc.valueAxis.gridStrokeColor = colors.HexColor("#E2E8F0")
+    bc.bars[0].fillColor = colors.HexColor(color_barra)
+    bc.bars[0].strokeColor = colors.HexColor(color_barra)
+    bc.barLabelFormat = f"%.1f{sufijo}" if sufijo == "%" else "%.1f"
+    bc.barLabels.fontName = "Helvetica-Bold"
+    bc.barLabels.fontSize = 7
+    bc.barLabels.nudge = 8
+
+    d.add(bc)
+    return d
+
+
+def _crear_grafico_barras_vertical(
+    titulo: str,
+    etiquetas: List[str],
+    serie_real: List[float],
+    serie_teor: Optional[List[float]] = None,
+    color_1: str = "#1E3A5F",
+    color_2: str = "#94A3B8",
+    sufijo: str = "",
+    ancho: float = 130 * mm,
+    alto: float = 64 * mm,
+) -> Drawing:
+    d = Drawing(ancho, alto)
+    d.add(String(4, alto - 12, titulo, fontName="Helvetica-Bold", fontSize=9.5, fillColor=colors.HexColor("#1E3A5F")))
+
+    if not etiquetas:
+        etiquetas = ["Sin datos"]
+        serie_real = [0.0]
+
+    bc = VerticalBarChart()
+    bc.x = 18 * mm
+    bc.y = 14 * mm
+    bc.width = ancho - 24 * mm
+    bc.height = alto - 28 * mm
+    bc.data = [serie_real, serie_teor] if serie_teor is not None else [serie_real]
+    bc.categoryAxis.categoryNames = etiquetas
+    bc.categoryAxis.labels.fontName = "Helvetica-Bold"
+    bc.categoryAxis.labels.fontSize = 7.5
+    bc.valueAxis.valueMin = 0
+    todos_v = serie_real + (serie_teor or [])
+    max_v = max(todos_v) if todos_v else 10.0
+    bc.valueAxis.valueMax = max(max_v * 1.25, 1.0)
+    bc.valueAxis.labels.fontName = "Helvetica"
+    bc.valueAxis.labels.fontSize = 7
+    bc.valueAxis.visibleGrid = True
+    bc.valueAxis.gridStrokeColor = colors.HexColor("#E2E8F0")
+
+    bc.bars[0].fillColor = colors.HexColor(color_1)
+    bc.bars[0].strokeColor = colors.HexColor(color_1)
+    if serie_teor is not None and len(bc.bars) > 1:
+        bc.bars[1].fillColor = colors.HexColor(color_2)
+        bc.bars[1].strokeColor = colors.HexColor(color_2)
+
+    bc.barLabelFormat = f"%.2f{sufijo}" if sufijo == "%" else "%.0f"
+    bc.barLabels.fontName = "Helvetica-Bold"
+    bc.barLabels.fontSize = 6.8
+    bc.barLabels.nudge = 6
+
+    d.add(bc)
+    return d
 
 
 def generar_pdf_informe_planillas(
@@ -279,38 +331,6 @@ def generar_pdf_informe_planillas(
                     sin_id.append(r)
             registros = list(por_id.values()) + sin_id
 
-    wb = openpyxl.Workbook()
-    ws_resumen = wb.active
-    ws_resumen.title = "RESUMEN Y GRAFICOS"
-    ws_tabla = wb.create_sheet(title="DETALLE OPERATIVO")
-    ws_deten = wb.create_sheet(title="DETENCIONES")
-
-    # Paleta ejecutiva sobria y clara
-    font_title = Font(name="Calibri", size=15, bold=True, color="FFFFFF")
-    font_subtitle = Font(name="Calibri", size=10, italic=True, color="E2E8F0")
-    font_sec_hdr = Font(name="Calibri", size=11, bold=True, color="1E3A5F")
-    font_tbl_hdr = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-    font_bold = Font(name="Calibri", size=10, bold=True, color="0F172A")
-    font_regular = Font(name="Calibri", size=10, color="0F172A")
-    font_kpi_lbl = Font(name="Calibri", size=9, bold=True, color="475569")
-    font_kpi_val = Font(name="Calibri", size=14, bold=True, color="1E3A5F")
-
-    fill_navy = PatternFill(start_color="1E3A5F", end_color="1E3A5F", fill_type="solid")
-    fill_slate_hdr = PatternFill(start_color="334155", end_color="334155", fill_type="solid")
-    fill_subhdr = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
-    fill_zebra = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
-    fill_card = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
-    fill_total = PatternFill(start_color="DBEAFE", end_color="DBEAFE", fill_type="solid")
-
-    thin_side = Side(style="thin", color="CBD5E1")
-    med_navy = Side(style="medium", color="1E3A5F")
-    border_cell = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
-    border_card = Border(left=med_navy, right=thin_side, top=thin_side, bottom=thin_side)
-
-    align_center = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    align_left = Alignment(horizontal="left", vertical="center")
-    align_right = Alignment(horizontal="right", vertical="center")
-
     registros_ord = sorted(
         registros,
         key=lambda r: (
@@ -323,20 +343,13 @@ def generar_pdf_informe_planillas(
     )
 
     # =========================================================================
-    # 1. PROCESAR REGISTROS Y CARGAR PESTAÑA "DETALLE OPERATIVO"
+    # 1. PROCESAMIENTO Y CÁLCULO DE MÉTRICAS
     # =========================================================================
-    for col_idx, titulo in enumerate(HEADERS_TABLA, start=1):
-        c = ws_tabla.cell(row=3, column=col_idx, value=titulo)
-        c.font = font_tbl_hdr
-        c.fill = fill_navy
-        c.alignment = align_center
-        c.border = border_cell
-    ws_tabla.row_dimensions[3].height = 26
-
-    # Acumuladores en Python para alimentar las tablas limpias de los gráficos
     resumen_planta: Dict[str, Dict[str, float]] = {}
-    resumen_sector: Dict[str, Dict[str, float]] = {}
-    detenciones_totales_min: Dict[str, float] = {nombre: 0.0 for _, nombre, _, _ in DETENCIONES_INFO}
+    resumen_sector: Dict[str, Dict[str, Any]] = {}
+    detenciones_totales_min: Dict[str, float] = {nombre: 0.0 for _, nombre, _ in DETENCIONES_INFO}
+    filas_procesadas: List[Dict[str, Any]] = []
+    detalle_detenciones: List[Dict[str, Any]] = []
 
     tot_prod_kg = 0.0
     tot_teor_kg = 0.0
@@ -348,15 +361,11 @@ def generar_pdf_informe_planillas(
     tot_hs_prog = 0.0
     tot_min_deten = 0.0
 
-    start_row = 4
-    for idx, reg in enumerate(registros_ord):
-        r = start_row + idx
-        fecha_dt = _parse_fecha_dt(reg.get("fecha"))
+    for reg in registros_ord:
         hs_prog = float(reg.get("horas_trabajadas") or 0)
         linea = str(reg.get("centro_trabajo") or "Sin Sector").strip()
         familia = _normalizar_familia_planta(reg.get("planta")) or "Sin Planta"
         codigo_raw = str(reg.get("codigo") or "").strip()
-        codigo_val: Any = int(codigo_raw) if codigo_raw.isdigit() else codigo_raw
 
         prod_bu = float(reg.get("kg_cajas_reales") or 0)
         repro_kg = float(reg.get("reproceso_kg") or 0)
@@ -378,17 +387,14 @@ def generar_pdf_informe_planillas(
         dot_real_efectiva = dot_real if dot_real > 0 else dot_teor
 
         descripcion = ""
-        marca = "Palmesano"
         tipo = str(reg.get("estado") or reg.get("tipo") or "SE").strip().upper()
         kg_teorico = 0.0
         prod_kg = prod_bu
         desvio_peso_num = 0.0
-        desvio_peso_cell: Any = "N/D"
         ct_flex = 0.0
 
         if teorico:
             descripcion = str(teorico.get("descripcion") or teorico.get("producto") or "").strip()
-            marca = str(teorico.get("marca") or "Palmesano").strip()
             uxb = float(teorico.get("uxb") or 0)
             peso_t = float(teorico.get("peso") or 0)
             bultos_h = float(teorico.get("bultos_hora") or 0)
@@ -411,15 +417,13 @@ def generar_pdf_informe_planillas(
                 if peso_por_bulto > 0:
                     prod_kg = prod_bu * peso_por_bulto
 
-            # Ajuste proporcional por dotación real / teórica
             if dot_real > 0 and dot_teor > 0:
                 kg_teorico = kg_teoricos_hora * hs_prog * (dot_real / dot_teor)
             else:
                 kg_teorico = kg_teoricos_hora * hs_prog
 
             if peso_prom > 0 and peso_t > 0 and uxb > 1:
-                desvio_peso_num = round((peso_prom - peso_t) * uxb * prod_bu, 4)
-                desvio_peso_cell = desvio_peso_num
+                desvio_peso_num = (peso_prom - peso_t) * uxb * prod_bu
 
             ct_unit = float(
                 teorico.get("flex_unid_kg")
@@ -428,12 +432,17 @@ def generar_pdf_informe_planillas(
                 or 0
             )
             if ct_unit > 0:
-                ct_flex = round(ct_unit * prod_bu, 4)
+                ct_flex = ct_unit * prod_bu
 
-        deten_vals = [float(reg.get(col_name) or 0) for col_name in ORDEN_COLS_TABLA_DETEN]
-        min_deten_fila = sum(deten_vals)
+        min_deten_fila = sum(float(reg.get(col_name) or 0) for col_name in ORDEN_COLS_TABLA_DETEN)
 
-        # Acumular métricas globales, por planta y por sector
+        efic_pct = (prod_kg / kg_teorico * 100.0) if kg_teorico > 0 else 0.0
+        repro_pct = (repro_kg / (repro_kg + prod_kg) * 100.0) if (repro_kg + prod_kg) > 0 else 0.0
+        deco_pct = (deco_kg / (deco_kg + prod_kg) * 100.0) if (deco_kg + prod_kg) > 0 else 0.0
+        scrap_pct = (scrap_kg / (scrap_kg + ct_flex) * 100.0) if (scrap_kg + ct_flex) > 0 else 0.0
+        incid_pct = (min_deten_fila / (hs_prog * 60.0) * 100.0) if hs_prog > 0 else 0.0
+        rend_pct = efic_pct + repro_pct + deco_pct + scrap_pct + incid_pct
+
         tot_prod_kg += prod_kg
         tot_teor_kg += kg_teorico
         tot_repro_kg += repro_kg
@@ -468,127 +477,6 @@ def generar_pdf_informe_planillas(
             d_acc["ct_flex"] += ct_flex
             d_acc["min_deten"] += min_deten_fila
 
-        for col_k, nom_t, _, _ in DETENCIONES_INFO:
-            detenciones_totales_min[nom_t] += float(reg.get(col_k) or 0)
-
-        row_values = [
-            f"=MONTH(B{r})" if isinstance(fecha_dt, datetime) else "",  # A
-            fecha_dt,                                                     # B
-            str(reg.get("turno") or ""),                                  # C
-            hs_prog,                                                      # D
-            linea,                                                        # E
-            familia,                                                      # F
-            marca,                                                        # G
-            tipo,                                                         # H
-            codigo_val,                                                   # I
-            descripcion,                                                  # J
-            prod_bu,                                                      # K
-            round(kg_teorico, 3),                                         # L
-            round(prod_kg, 3),                                            # M
-            f"=IF(L{r}>0, M{r}/L{r}, 0)",                                # N
-            repro_kg,                                                     # O
-            f"=IF((O{r}+M{r})>0, O{r}/(O{r}+M{r}), 0)",                   # P
-            deco_kg,                                                      # Q
-            f"=IF((Q{r}+M{r})>0, Q{r}/(Q{r}+M{r}), 0)",                   # R
-            peso_prom if peso_prom > 0 else "N/D",                        # S
-            desvio_peso_cell,                                             # T
-            f'=IF(ISNUMBER(T{r}), IF(M{r}>0, T{r}/M{r}, 0), 0)',          # U
-            scrap_kg,                                                     # V
-            ct_flex,                                                      # W
-            f"=IF((V{r}+W{r})>0, V{r}/(V{r}+W{r}), 0)",                   # X
-            *deten_vals,                                                  # Y..AJ
-            f"=SUM(Y{r}:AJ{r})",                                          # AK
-            f"=IF(D{r}>0, AK{r}/(D{r}*60), 0)",                           # AL
-            round(hs_prog * dot_real_efectiva, 2),                        # AM
-            round(hs_prog * dot_teor, 2),                                 # AN
-            dot_real_efectiva,                                            # AO
-            reg.get("id") or "",                                          # AP
-            f"=N{r}+P{r}+R{r}+X{r}+AL{r}",                                # AQ
-        ]
-
-        for col_idx, val in enumerate(row_values, start=1):
-            c = ws_tabla.cell(row=r, column=col_idx, value=val)
-            c.font = font_regular
-            c.border = border_cell
-            if idx % 2 == 1:
-                c.fill = fill_zebra
-
-            if col_idx == 2 and isinstance(val, datetime):
-                c.number_format = "dd/mm/yyyy"
-                c.alignment = align_center
-            elif col_idx in (1, 3, 8, 9, 42):
-                c.alignment = align_center
-            elif col_idx in (5, 6, 7, 10):
-                c.alignment = align_left
-            elif col_idx in (14, 16, 18, 21, 24, 38, 43):
-                c.number_format = "0.0%"
-                c.alignment = align_right
-            elif col_idx == 19:
-                c.number_format = "0.0000" if isinstance(val, (int, float)) else "@"
-                c.alignment = align_right
-            else:
-                c.number_format = "#,##0.00" if col_idx in (4, 11, 12, 13, 15, 17, 20, 22, 23, 39, 40) else "#,##0"
-                c.alignment = align_right
-
-    end_row = max(start_row, start_row + len(registros_ord) - 1)
-
-    # Subtotales dinámicos en fila 2 de DETALLE OPERATIVO
-    for c_top in range(1, 44):
-        cell_top = ws_tabla.cell(row=2, column=c_top)
-        cell_top.fill = fill_subhdr
-        cell_top.font = font_bold
-        cell_top.border = border_cell
-
-    ws_tabla.cell(row=2, column=4, value=f"=SUBTOTAL(9,D{start_row}:D{end_row})*60")
-    for col_sum in (11, 12, 13, 15, 17, 20, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40, 41):
-        col_let = get_column_letter(col_sum)
-        ws_tabla.cell(row=2, column=col_sum, value=f"=SUBTOTAL(9,{col_let}{start_row}:{col_let}{end_row})")
-    ws_tabla.cell(row=2, column=14, value="=IF(L2>0, M2/L2, 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=16, value="=IF((O2+M2)>0, O2/(O2+M2), 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=18, value="=IF((Q2+M2)>0, Q2/(Q2+M2), 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=21, value="=IF(M2>0, T2/M2, 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=24, value="=IF((V2+W2)>0, V2/(V2+W2), 0)").number_format = "0.0%"
-    ws_tabla.cell(row=2, column=38, value="=IF(D2>0, AK2/D2, 0)").number_format = "0.0%"
-
-    ws_tabla.freeze_panes = "A4"
-    ws_tabla.auto_filter.ref = f"A3:AQ{end_row}"
-
-    # =========================================================================
-    # 2. PESTAÑA "DETENCIONES"
-    # =========================================================================
-    ws_deten.cell(row=1, column=1, value="ID").font = font_tbl_hdr
-    ws_deten.cell(row=1, column=1).fill = fill_navy
-    ws_deten.cell(row=1, column=1).alignment = align_center
-    ws_deten.cell(row=1, column=2, value="Motivo / Taller").font = font_tbl_hdr
-    ws_deten.cell(row=1, column=2).fill = fill_navy
-    ws_deten.cell(row=1, column=3, value="Descripción").font = font_tbl_hdr
-    ws_deten.cell(row=1, column=3).fill = fill_navy
-
-    for idx_cat, (_, nom_t, id_t, desc_t) in enumerate(sorted(DETENCIONES_INFO, key=lambda x: x[2]), start=2):
-        c1 = ws_deten.cell(row=idx_cat, column=1, value=id_t)
-        c2 = ws_deten.cell(row=idx_cat, column=2, value=nom_t)
-        c3 = ws_deten.cell(row=idx_cat, column=3, value=desc_t)
-        c1.alignment = align_center
-        c1.font = font_bold
-        c2.font = font_bold
-        c3.font = font_regular
-        for cx in (c1, c2, c3):
-            cx.border = border_cell
-
-    hdr_det_row = 16
-    for ci, htxt in enumerate(["Nº Registro", "Planta", "Sector", "Taller", "Minutos", "Observación"], start=1):
-        ch = ws_deten.cell(row=hdr_det_row, column=ci, value=htxt)
-        ch.font = font_tbl_hdr
-        ch.fill = fill_navy
-        ch.alignment = align_center
-        ch.border = border_cell
-
-    curr_d = hdr_det_row + 1
-    for reg in registros_ord:
-        reg_id = reg.get("id") or ""
-        fam = _normalizar_familia_planta(reg.get("planta"))
-        centro = str(reg.get("centro_trabajo") or "").strip()
-
         obs_por_taller: Dict[str, str] = {}
         if isinstance(reg.get("detenciones"), list):
             for d in reg["detenciones"]:
@@ -597,354 +485,464 @@ def generar_pdf_informe_planillas(
                 if t_nom:
                     obs_por_taller[t_nom] = obs_txt
 
-        for col_key, nombre_t, _, _ in DETENCIONES_INFO:
-            mins = float(reg.get(col_key) or 0)
+        for col_k, nom_t, _ in DETENCIONES_INFO:
+            mins = float(reg.get(col_k) or 0)
+            detenciones_totales_min[nom_t] += mins
             if mins > 0:
-                obs_final = obs_por_taller.get(nombre_t.lower(), "") or "-"
-                vals_d = [reg_id, fam, centro, nombre_t, mins, obs_final]
-                for ci, vd in enumerate(vals_d, start=1):
-                    cd = ws_deten.cell(row=curr_d, column=ci, value=vd)
-                    cd.font = font_regular
-                    cd.border = border_cell
-                    cd.alignment = align_center if ci in (1, 5) else align_left
-                curr_d += 1
+                detalle_detenciones.append({
+                    "id": reg.get("id") or "-",
+                    "fecha": _fecha_a_dmy(reg.get("fecha")),
+                    "planta": familia,
+                    "sector": linea,
+                    "taller": nom_t,
+                    "minutos": mins,
+                    "obs": obs_por_taller.get(nom_t.lower(), "") or "-",
+                })
+
+        filas_procesadas.append({
+            "id": reg.get("id") or "-",
+            "fecha": _fecha_a_dmy(reg.get("fecha")),
+            "turno": str(reg.get("turno") or "-"),
+            "planta": familia,
+            "sector": linea,
+            "tipo": tipo,
+            "codigo": codigo_raw,
+            "descripcion": descripcion,
+            "hs_prog": hs_prog,
+            "dot_real": dot_real_efectiva,
+            "dot_teor": dot_teor,
+            "prod_bu": prod_bu,
+            "prod_kg": prod_kg,
+            "teor_kg": kg_teorico,
+            "efic_pct": efic_pct,
+            "repro_kg": repro_kg,
+            "deco_kg": deco_kg,
+            "scrap_kg": scrap_kg,
+            "min_deten": min_deten_fila,
+            "incid_pct": incid_pct,
+            "rend_pct": rend_pct,
+        })
 
     # =========================================================================
-    # 3. PESTAÑA "RESUMEN Y GRAFICOS" (TABLAS LIMPIAS + 4 GRÁFICOS DESGLOSADOS)
+    # 2. CONSTRUCCIÓN DEL DOCUMENTO PDF (A4 HORIZONTAL)
     # =========================================================================
-    ws_resumen.views.sheetView[0].showGridLines = True
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=landscape(A4),
+        leftMargin=10 * mm,
+        rightMargin=10 * mm,
+        topMargin=10 * mm,
+        bottomMargin=10 * mm,
+        title=f"Informe de Producción {fecha_desde} a {fecha_hasta}",
+    )
 
-    # Banner superior
-    ws_resumen.merge_cells("A1:P1")
-    ws_resumen["A1"] = f"INFORME DE EFICIENCIA Y PRODUCCIÓN ({_fecha_a_iso(fecha_desde)} al {_fecha_a_iso(fecha_hasta)})"
-    ws_resumen["A1"].font = font_title
-    ws_resumen["A1"].fill = fill_navy
-    ws_resumen["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
-    ws_resumen.row_dimensions[1].height = 28
+    styles = getSampleStyleSheet()
+    st_titulo = ParagraphStyle(
+        "TituloInforme",
+        parent=styles["Heading1"],
+        fontName="Helvetica-Bold",
+        fontSize=14,
+        textColor=colors.white,
+        leading=17,
+    )
+    st_subtitulo = ParagraphStyle(
+        "SubtituloInforme",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=8.5,
+        textColor=colors.HexColor("#E2E8F0"),
+        leading=11,
+    )
+    st_seccion = ParagraphStyle(
+        "SeccionTitulo",
+        parent=styles["Heading2"],
+        fontName="Helvetica-Bold",
+        fontSize=10,
+        textColor=colors.HexColor("#1E3A5F"),
+        spaceBefore=6,
+        spaceAfter=4,
+    )
+    st_celda = ParagraphStyle(
+        "CeldaTexto",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=6.8,
+        leading=8.2,
+        textColor=colors.HexColor("#0F172A"),
+    )
+    st_celda_hdr = ParagraphStyle(
+        "CeldaHdr",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=6.8,
+        leading=8.2,
+        textColor=colors.white,
+        alignment=TA_CENTER,
+    )
 
-    ws_resumen.merge_cells("A2:P2")
-    ws_resumen["A2"] = f"Planta: {planta or 'Chocolates y Golosinas'}  |  Registros analizados: {len(registros_ord)}"
-    ws_resumen["A2"].font = font_subtitle
-    ws_resumen["A2"].fill = fill_slate_hdr
-    ws_resumen["A2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
-    ws_resumen.row_dimensions[2].height = 20
+    story: List[Any] = []
+    ancho_util = landscape(A4)[0] - 20 * mm  # ~277 mm
 
-    # Tarjetas KPI (Filas 4-5)
-    efic_global = (tot_prod_kg / tot_teor_kg) if tot_teor_kg > 0 else 0.0
-    repro_pct_g = (tot_repro_kg / (tot_repro_kg + tot_prod_kg)) if (tot_repro_kg + tot_prod_kg) > 0 else 0.0
-    deco_pct_g = (tot_deco_kg / (tot_deco_kg + tot_prod_kg)) if (tot_deco_kg + tot_prod_kg) > 0 else 0.0
-    scrap_pct_g = (tot_scrap_kg / (tot_scrap_kg + tot_ct_flex_kg)) if (tot_scrap_kg + tot_ct_flex_kg) > 0 else 0.0
-    incid_pct_g = (tot_min_deten / (tot_hs_prog * 60)) if tot_hs_prog > 0 else 0.0
+    # Banner Encabezado
+    banner_data = [[
+        Paragraph(
+            f"INFORME GENERAL DE PRODUCCIÓN Y EFICIENCIA ({_fecha_a_dmy(fecha_desde)} al {_fecha_a_dmy(fecha_hasta)})",
+            st_titulo,
+        )
+    ], [
+        Paragraph(
+            f"Planta: {planta or 'Chocolates y Golosinas'}  |  Planillas analizadas: {len(filas_procesadas)}  |  Emitido: {datetime.now().strftime('%d/%m/%Y %H:%M')}",
+            st_subtitulo,
+        )
+    ]]
+    t_banner = Table(banner_data, colWidths=[ancho_util])
+    t_banner.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
+        ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#334155")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ("TOPPADDING", (0, 0), (-1, 0), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
+        ("TOPPADDING", (0, 1), (-1, 1), 4),
+        ("BOTTOMPADDING", (0, 1), (-1, 1), 6),
+    ]))
+    story.append(t_banner)
+    story.append(Spacer(1, 5 * mm))
+
+    # Tarjetas KPI Globales
+    efic_global = (tot_prod_kg / tot_teor_kg * 100.0) if tot_teor_kg > 0 else 0.0
+    repro_pct_g = (tot_repro_kg / (tot_repro_kg + tot_prod_kg) * 100.0) if (tot_repro_kg + tot_prod_kg) > 0 else 0.0
+    deco_pct_g = (tot_deco_kg / (tot_deco_kg + tot_prod_kg) * 100.0) if (tot_deco_kg + tot_prod_kg) > 0 else 0.0
+    scrap_pct_g = (tot_scrap_kg / (tot_scrap_kg + tot_ct_flex_kg) * 100.0) if (tot_scrap_kg + tot_ct_flex_kg) > 0 else 0.0
+    incid_pct_g = (tot_min_deten / (tot_hs_prog * 60.0) * 100.0) if tot_hs_prog > 0 else 0.0
     rend_global = efic_global + repro_pct_g + deco_pct_g + scrap_pct_g + incid_pct_g
 
-    kpis_cards = [
-        ("A", "B", "PRODUCCIÓN REAL", tot_prod_kg, "#,##0.0 \"Kg\""),
-        ("C", "D", "PRODUCCIÓN TEÓRICA", tot_teor_kg, "#,##0.0 \"Kg\""),
-        ("E", "F", "EFICIENCIA GLOBAL", efic_global, "0.0%"),
-        ("G", "H", "RENDIMIENTO TOTAL", rend_global, "0.0%"),
-        ("I", "J", "MERMAS (REP + DEC + SCRAP)", tot_repro_kg + tot_deco_kg + tot_scrap_kg, "#,##0.0 \"Kg\""),
-        ("K", "L", "DETENCIONES TOTALES", tot_min_deten / 60.0, "#,##0.0 \"hs\""),
+    kpi_headers = [
+        "PRODUCCIÓN REAL",
+        "PRODUCCIÓN TEÓRICA",
+        "EFICIENCIA GLOBAL",
+        "RENDIMIENTO TOTAL",
+        "MERMAS TOTALES",
+        "DETENCIONES",
     ]
-    ws_resumen.row_dimensions[4].height = 18
-    ws_resumen.row_dimensions[5].height = 26
-    for c_ini, c_fin, lbl_card, val_card, fmt_card in kpis_cards:
-        ws_resumen.merge_cells(f"{c_ini}4:{c_fin}4")
-        ws_resumen.merge_cells(f"{c_ini}5:{c_fin}5")
-        c_top = ws_resumen[f"{c_ini}4"]
-        c_bot = ws_resumen[f"{c_ini}5"]
-        c_top.value = lbl_card
-        c_top.font = font_kpi_lbl
-        c_top.alignment = align_center
-        c_bot.value = val_card
-        c_bot.font = font_kpi_val
-        c_bot.number_format = fmt_card
-        c_bot.alignment = align_center
-        for col_let in (c_ini, c_fin):
-            ws_resumen[f"{col_let}4"].fill = fill_card
-            ws_resumen[f"{col_let}5"].fill = fill_card
-            ws_resumen[f"{col_let}4"].border = border_card
-            ws_resumen[f"{col_let}5"].border = border_card
-
-    # -------------------------------------------------------------------------
-    # TABLAS DE DATOS LIMPIAS A LA IZQUIERDA (Columnas A..F) PARA ALIMENTAR GRÁFICOS
-    # -------------------------------------------------------------------------
-    # Bloque 1: Resumen por Planta (Fila 8)
-    ws_resumen["A7"] = "1. COMPARATIVA POR PLANTA"
-    ws_resumen["A7"].font = font_sec_hdr
-
-    hdr_planta = ["Planta", "Prod. Real (Kg)", "Prod. Teórica (Kg)", "% Eficiencia", "Detenciones (hs)", "% Incidencia"]
-    for ci, h in enumerate(hdr_planta, start=1):
-        cell = ws_resumen.cell(row=8, column=ci, value=h)
-        cell.font = font_tbl_hdr
-        cell.fill = fill_navy
-        cell.alignment = align_center
-        cell.border = border_cell
-
-    r_planta_ini = 9
-    plantas_ordenadas = sorted(resumen_planta.values(), key=lambda x: x["planta"])
-    for idx_p, dp in enumerate(plantas_ordenadas):
-        rp = r_planta_ini + idx_p
-        ef_p = (dp["prod_kg"] / dp["teor_kg"]) if dp["teor_kg"] > 0 else 0.0
-        inc_p = (dp["min_deten"] / (dp["hs_prog"] * 60)) if dp["hs_prog"] > 0 else 0.0
-        vals_p = [dp["planta"], round(dp["prod_kg"], 1), round(dp["teor_kg"], 1), ef_p, round(dp["min_deten"] / 60, 2), inc_p]
-        for ci, vp in enumerate(vals_p, start=1):
-            c = ws_resumen.cell(row=rp, column=ci, value=vp)
-            c.font = font_bold if ci == 1 else font_regular
-            c.border = border_cell
-            if ci == 1:
-                c.alignment = align_left
-            elif ci in (4, 6):
-                c.number_format = "0.0%"
-                c.alignment = align_right
-            else:
-                c.number_format = "#,##0.0"
-                c.alignment = align_right
-    r_planta_fin = max(r_planta_ini, r_planta_ini + len(plantas_ordenadas) - 1)
-
-    # Bloque 2: Desglose de Mermas (Fila 13)
-    row_mermas_title = r_planta_fin + 2
-    ws_resumen.cell(row=row_mermas_title, column=1, value="2. DESGLOSE DE MERMAS").font = font_sec_hdr
-    row_mermas_hdr = row_mermas_title + 1
-    for ci, h in enumerate(["Tipo de Merma", "Kilos (Kg)", "% s/ Producción"], start=1):
-        c = ws_resumen.cell(row=row_mermas_hdr, column=ci, value=h)
-        c.font = font_tbl_hdr
-        c.fill = fill_navy
-        c.alignment = align_center
-        c.border = border_cell
-
-    mermas_items = [
-        ("Reproceso", round(tot_repro_kg, 2), repro_pct_g),
-        ("Decomiso", round(tot_deco_kg, 2), deco_pct_g),
-        ("Scrap Flexible", round(tot_scrap_kg, 2), scrap_pct_g),
-        ("Desvío de Peso", round(tot_desvio_kg, 2), (tot_desvio_kg / tot_prod_kg) if tot_prod_kg > 0 else 0.0),
+    kpi_values = [
+        f"{_fmt_num(tot_prod_kg, 1)} Kg",
+        f"{_fmt_num(tot_teor_kg, 1)} Kg",
+        f"{_fmt_num(efic_global, 1)}%",
+        f"{_fmt_num(rend_global, 1)}%",
+        f"{_fmt_num(tot_repro_kg + tot_deco_kg + tot_scrap_kg, 1)} Kg",
+        f"{_fmt_num(tot_min_deten / 60.0, 1)} hs ({_fmt_num(incid_pct_g, 1)}%)",
     ]
-    r_merma_ini = row_mermas_hdr + 1
-    for idx_m, (m_nom, m_kg, m_pct) in enumerate(mermas_items):
-        rm = r_merma_ini + idx_m
-        for ci, vm in enumerate([m_nom, m_kg, m_pct], start=1):
-            c = ws_resumen.cell(row=rm, column=ci, value=vm)
-            c.font = font_regular
-            c.border = border_cell
-            if ci == 1:
-                c.alignment = align_left
-            elif ci == 2:
-                c.number_format = "#,##0.00"
-                c.alignment = align_right
-            else:
-                c.number_format = "0.00%"
-                c.alignment = align_right
-    r_merma_fin = r_merma_ini + len(mermas_items) - 1
+    w_card = ancho_util / 6.0
+    t_kpis = Table([kpi_headers, kpi_values], colWidths=[w_card] * 6)
+    t_kpis.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F1F5F9")),
+        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#CBD5E1")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, 0), 7),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#475569")),
+        ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 1), (-1, 1), 11),
+        ("TEXTCOLOR", (0, 1), (-1, 1), colors.HexColor("#1E3A5F")),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("TOPPADDING", (0, 0), (-1, 0), 4),
+        ("BOTTOMPADDING", (0, 1), (-1, 1), 6),
+    ]))
+    story.append(t_kpis)
+    story.append(Spacer(1, 5 * mm))
 
-    # Bloque 3: Top Motivos de Detención (solo los que tienen minutos > 0, ordenados de mayor a menor)
-    row_det_title = r_merma_fin + 2
-    ws_resumen.cell(row=row_det_title, column=1, value="3. DETENCIONES POR MOTIVO (ORDENADO)").font = font_sec_hdr
-    row_det_hdr = row_det_title + 1
-    for ci, h in enumerate(["Motivo de Parada", "Horas", "% Incidencia"], start=1):
-        c = ws_resumen.cell(row=row_det_hdr, column=ci, value=h)
-        c.font = font_tbl_hdr
-        c.fill = fill_navy
-        c.alignment = align_center
-        c.border = border_cell
+    # =========================================================================
+    # BLOQUE 1: GRÁFICOS DE BARRAS DESGLOSADOS (2 ARRIBA + 1 ANCHO ABAJO)
+    # =========================================================================
+    plantas_ord = sorted(resumen_planta.values(), key=lambda x: x["planta"])
+    g_planta = _crear_grafico_barras_vertical(
+        titulo="1. Producción Real vs. Teórica por Planta (Kg)",
+        etiquetas=[p["planta"] for p in plantas_ord],
+        serie_real=[round(p["prod_kg"], 1) for p in plantas_ord],
+        serie_teor=[round(p["teor_kg"], 1) for p in plantas_ord],
+        color_1="#1E3A5F",
+        color_2="#94A3B8",
+        ancho=134 * mm,
+        alto=62 * mm,
+    )
 
-    det_activas = [
-        (nom, mins) for nom, mins in detenciones_totales_min.items() if mins > 0
-    ]
-    det_activas.sort(key=lambda x: x[1], reverse=True)
-    if not det_activas:
-        det_activas = [("Sin detenciones", 0.0)]
+    mermas_labels = ["Reproceso", "Decomiso", "Scrap Flex"]
+    mermas_vals = [round(repro_pct_g, 2), round(deco_pct_g, 2), round(scrap_pct_g, 2)]
+    g_mermas = _crear_grafico_barras_vertical(
+        titulo="2. Desglose de Mermas (% s/ Producción)",
+        etiquetas=mermas_labels,
+        serie_real=mermas_vals,
+        serie_teor=None,
+        color_1="#D97706",
+        sufijo="%",
+        ancho=134 * mm,
+        alto=62 * mm,
+    )
 
-    r_det_ini = row_det_hdr + 1
-    for idx_d, (d_nom, d_min) in enumerate(det_activas):
-        rd = r_det_ini + idx_d
-        d_hs = round(d_min / 60.0, 2)
-        d_pct = (d_min / (tot_hs_prog * 60.0)) if tot_hs_prog > 0 else 0.0
-        for ci, vd in enumerate([d_nom, d_hs, d_pct], start=1):
-            c = ws_resumen.cell(row=rd, column=ci, value=vd)
-            c.font = font_regular
-            c.border = border_cell
-            if ci == 1:
-                c.alignment = align_left
-            elif ci == 2:
-                c.number_format = "#,##0.00"
-                c.alignment = align_right
-            else:
-                c.number_format = "0.00%"
-                c.alignment = align_right
-    r_det_fin = r_det_ini + len(det_activas) - 1
+    t_graf_top = Table([[g_planta, g_mermas]], colWidths=[138 * mm, 139 * mm])
+    t_graf_top.setStyle(TableStyle([
+        ("BOX", (0, 0), (0, 0), 0.6, colors.HexColor("#CBD5E1")),
+        ("BOX", (1, 0), (1, 0), 0.6, colors.HexColor("#CBD5E1")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 3),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    story.append(t_graf_top)
+    story.append(Spacer(1, 4 * mm))
 
-    # Bloque 4: Desglose por Sector / Línea (ordenado por % Eficiencia de mayor a menor)
-    row_sec_title = r_det_fin + 2
-    ws_resumen.cell(row=row_sec_title, column=1, value="4. DESGLOSE POR LÍNEA / SECTOR").font = font_sec_hdr
-    row_sec_hdr = row_sec_title + 1
-    hdr_sec = ["Sector / Línea", "Prod. Real (Kg)", "Prod. Teórica (Kg)", "% Eficiencia", "Detenciones (hs)", "% Incidencia"]
-    for ci, h in enumerate(hdr_sec, start=1):
-        c = ws_resumen.cell(row=row_sec_hdr, column=ci, value=h)
-        c.font = font_tbl_hdr
-        c.fill = fill_navy
-        c.alignment = align_center
-        c.border = border_cell
-
+    # Gráfico 3: Eficiencia por Sector / Línea (barras horizontales ordenadas)
     sectores_ord = sorted(
         resumen_sector.values(),
         key=lambda x: (x["prod_kg"] / x["teor_kg"]) if x["teor_kg"] > 0 else 0.0,
         reverse=True,
     )
-    r_sec_ini = row_sec_hdr + 1
-    for idx_s, ds in enumerate(sectores_ord):
-        rs = r_sec_ini + idx_s
-        ef_s = (ds["prod_kg"] / ds["teor_kg"]) if ds["teor_kg"] > 0 else 0.0
-        inc_s = (ds["min_deten"] / (ds["hs_prog"] * 60)) if ds["hs_prog"] > 0 else 0.0
-        etiqueta_sec = f"{ds['sector']} ({ds['planta'][:4]}.)"
-        vals_s = [etiqueta_sec, round(ds["prod_kg"], 1), round(ds["teor_kg"], 1), ef_s, round(ds["min_deten"] / 60, 2), inc_s]
-        for ci, vs in enumerate(vals_s, start=1):
-            c = ws_resumen.cell(row=rs, column=ci, value=vs)
-            c.font = font_regular
-            c.border = border_cell
-            if ci == 1:
-                c.alignment = align_left
-            elif ci in (4, 6):
-                c.number_format = "0.0%"
-                c.alignment = align_right
-            else:
-                c.number_format = "#,##0.0"
-                c.alignment = align_right
-    r_sec_fin = max(r_sec_ini, r_sec_ini + len(sectores_ord) - 1)
-
-    # -------------------------------------------------------------------------
-    # 4 GRÁFICOS DE BARRAS GRANDES Y CLAROS A LA DERECHA (Columnas H..P)
-    # -------------------------------------------------------------------------
-    def _configurar_grafico(
-        chart: BarChart,
-        titulo: str,
-        tipo_bar: str,
-        num_fmt: str,
-        color_hex: str,
-        ancho: float = 16.5,
-        alto: float = 10.5,
-        mostrar_leyenda: bool = False,
-    ) -> None:
-        chart.type = tipo_bar  # "col" vertical, "bar" horizontal
-        chart.style = 2
-        chart.title = titulo
-        chart.width = ancho
-        chart.height = alto
-        chart.gapWidth = 110
-        if not mostrar_leyenda:
-            chart.legend = None
-        else:
-            chart.legend.position = "b"
-
-        chart.y_axis.number_format = num_fmt
-        chart.y_axis.majorGridlines = openpyxl.chart.axis.ChartLines()
-        chart.x_axis.delete = False
-        chart.y_axis.delete = False
-
-        dl = DataLabelList()
-        dl.showVal = True
-        dl.numFmt = num_fmt
-        chart.dataLabels = dl
-
-        if chart.series:
-            chart.series[0].graphicalProperties.solidFill = color_hex
-            chart.series[0].graphicalProperties.line.solidFill = color_hex
-            if len(chart.series) > 1:
-                chart.series[1].graphicalProperties.solidFill = "94A3B8"
-                chart.series[1].graphicalProperties.line.solidFill = "94A3B8"
-
-    # Gráfico 1: Producción Real vs Teórica por Planta (Columnas verticales agrupadas)
-    g1 = BarChart()
-    g1.grouping = "clustered"
-    data_g1 = Reference(ws_resumen, min_col=2, max_col=3, min_row=8, max_row=r_planta_fin)
-    cats_g1 = Reference(ws_resumen, min_col=1, min_row=r_planta_ini, max_row=r_planta_fin)
-    g1.add_data(data_g1, titles_from_data=True)
-    g1.set_categories(cats_g1)
-    _configurar_grafico(
-        g1,
-        "1. Producción Real vs. Teórica por Planta (Kg)",
-        "col",
-        "#,##0",
-        "1E3A5F",
-        ancho=16.0,
-        alto=10.0,
-        mostrar_leyenda=True,
+    etiquetas_sec = [f"{s['sector']} ({s['planta'][:4]}.)" for s in sectores_ord]
+    valores_sec = [
+        round((s["prod_kg"] / s["teor_kg"] * 100.0), 1) if s["teor_kg"] > 0 else 0.0
+        for s in sectores_ord
+    ]
+    alto_g_sec = max(58 * mm, min(115 * mm, (len(sectores_ord) * 6.5 + 22) * mm))
+    g_sectores = _crear_grafico_barras_horizontal(
+        titulo="3. Eficiencia por Línea / Sector (%)",
+        etiquetas=etiquetas_sec,
+        valores=valores_sec,
+        color_barra="#0D9488",
+        sufijo="%",
+        ancho=ancho_util - 4 * mm,
+        alto=alto_g_sec,
     )
-    ws_resumen.add_chart(g1, "H7")
+    t_graf_sec = Table([[g_sectores]], colWidths=[ancho_util])
+    t_graf_sec.setStyle(TableStyle([
+        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    story.append(t_graf_sec)
 
-    # Gráfico 2: Desglose de Mermas (% sobre Producción)
-    g2 = BarChart()
-    data_g2 = Reference(ws_resumen, min_col=3, min_row=row_mermas_hdr, max_row=r_merma_fin)
-    cats_g2 = Reference(ws_resumen, min_col=1, min_row=r_merma_ini, max_row=r_merma_fin)
-    g2.add_data(data_g2, titles_from_data=True)
-    g2.set_categories(cats_g2)
-    _configurar_grafico(
-        g2,
-        "2. Desglose de Mermas (% sobre Producción)",
-        "col",
-        "0.00%",
-        "D97706",
-        ancho=16.0,
-        alto=10.0,
+    # =========================================================================
+    # PÁGINA 2: GRÁFICO DE DETENCIONES + RESUMEN POR SECTOR
+    # =========================================================================
+    story.append(PageBreak())
+    story.append(Paragraph("4. ANÁLISIS DE DETENCIONES Y RESUMEN POR LÍNEA / SECTOR", st_seccion))
+
+    det_activas = [(nom, mins) for nom, mins in detenciones_totales_min.items() if mins > 0]
+    det_activas.sort(key=lambda x: x[1], reverse=True)
+    etiquetas_det = [d[0] for d in det_activas]
+    valores_det = [
+        round((d[1] / (tot_hs_prog * 60.0) * 100.0), 2) if tot_hs_prog > 0 else 0.0
+        for d in det_activas
+    ]
+    alto_g_det = max(52 * mm, min(95 * mm, (max(len(det_activas), 1) * 6.5 + 22) * mm))
+    g_detenciones = _crear_grafico_barras_horizontal(
+        titulo="Incidencia de Detenciones por Motivo (% sobre Horas Programadas)",
+        etiquetas=etiquetas_det,
+        valores=valores_det,
+        color_barra="#DC2626",
+        sufijo="%",
+        ancho=ancho_util - 4 * mm,
+        alto=alto_g_det,
     )
-    ws_resumen.add_chart(g2, "Q7")
+    t_graf_det = Table([[g_detenciones]], colWidths=[ancho_util])
+    t_graf_det.setStyle(TableStyle([
+        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    story.append(t_graf_det)
+    story.append(Spacer(1, 5 * mm))
 
-    # Gráfico 3: Eficiencia por Sector / Línea (Barras horizontales para leer fácil los nombres)
-    g3 = BarChart()
-    data_g3 = Reference(ws_resumen, min_col=4, min_row=row_sec_hdr, max_row=r_sec_fin)
-    cats_g3 = Reference(ws_resumen, min_col=1, min_row=r_sec_ini, max_row=r_sec_fin)
-    g3.add_data(data_g3, titles_from_data=True)
-    g3.set_categories(cats_g3)
-    alto_g3 = max(11.0, len(sectores_ord) * 0.95)
-    _configurar_grafico(
-        g3,
-        "3. Eficiencia por Línea / Sector (%)",
-        "bar",
-        "0.0%",
-        "0D9488",
-        ancho=16.0,
-        alto=alto_g3,
-    )
-    ws_resumen.add_chart(g3, "H27")
+    # Tabla Resumen por Sector
+    hdr_res_sec = [
+        "Planta",
+        "Línea / Sector",
+        "Hs Prog.",
+        "Prod. Real (Kg)",
+        "Prod. Teórica (Kg)",
+        "% Eficiencia",
+        "Reproceso (Kg)",
+        "Decomiso (Kg)",
+        "Scrap (Kg)",
+        "Deten. (hs)",
+        "% Incid.",
+        "% Rendim.",
+    ]
+    filas_res_sec = [hdr_res_sec]
+    for s in sectores_ord:
+        ef_s = (s["prod_kg"] / s["teor_kg"] * 100.0) if s["teor_kg"] > 0 else 0.0
+        rep_s = (s["repro_kg"] / (s["repro_kg"] + s["prod_kg"]) * 100.0) if (s["repro_kg"] + s["prod_kg"]) > 0 else 0.0
+        dec_s = (s["deco_kg"] / (s["deco_kg"] + s["prod_kg"]) * 100.0) if (s["deco_kg"] + s["prod_kg"]) > 0 else 0.0
+        scr_s = (s["scrap_kg"] / (s["scrap_kg"] + s["ct_flex"]) * 100.0) if (s["scrap_kg"] + s["ct_flex"]) > 0 else 0.0
+        inc_s = (s["min_deten"] / (s["hs_prog"] * 60.0) * 100.0) if s["hs_prog"] > 0 else 0.0
+        ren_s = ef_s + rep_s + dec_s + scr_s + inc_s
+        filas_res_sec.append([
+            s["planta"],
+            s["sector"],
+            _fmt_num(s["hs_prog"], 1),
+            _fmt_num(s["prod_kg"], 1),
+            _fmt_num(s["teor_kg"], 1),
+            f"{_fmt_num(ef_s, 1)}%",
+            _fmt_num(s["repro_kg"], 1),
+            _fmt_num(s["deco_kg"], 1),
+            _fmt_num(s["scrap_kg"], 2),
+            _fmt_num(s["min_deten"] / 60.0, 2),
+            f"{_fmt_num(inc_s, 1)}%",
+            f"{_fmt_num(ren_s, 1)}%",
+        ])
 
-    # Gráfico 4: Motivos de Detención (Barras horizontales ordenadas de mayor a menor)
-    g4 = BarChart()
-    data_g4 = Reference(ws_resumen, min_col=3, min_row=row_det_hdr, max_row=r_det_fin)
-    cats_g4 = Reference(ws_resumen, min_col=1, min_row=r_det_ini, max_row=r_det_fin)
-    g4.add_data(data_g4, titles_from_data=True)
-    g4.set_categories(cats_g4)
-    alto_g4 = max(11.0, len(det_activas) * 0.95)
-    _configurar_grafico(
-        g4,
-        "4. Incidencia de Detenciones por Motivo (%)",
-        "bar",
-        "0.00%",
-        "DC2626",
-        ancho=16.0,
-        alto=alto_g4,
-    )
-    ws_resumen.add_chart(g4, "Q27")
+    # Fila total general
+    filas_res_sec.append([
+        "TOTAL",
+        "Todas las líneas",
+        _fmt_num(tot_hs_prog, 1),
+        _fmt_num(tot_prod_kg, 1),
+        _fmt_num(tot_teor_kg, 1),
+        f"{_fmt_num(efic_global, 1)}%",
+        _fmt_num(tot_repro_kg, 1),
+        _fmt_num(tot_deco_kg, 1),
+        _fmt_num(tot_scrap_kg, 2),
+        _fmt_num(tot_min_deten / 60.0, 2),
+        f"{_fmt_num(incid_pct_g, 1)}%",
+        f"{_fmt_num(rend_global, 1)}%",
+    ])
 
-    # Ajustar anchos de columnas
-    anchos_resumen = {1: 26, 2: 16, 3: 18, 4: 14, 5: 16, 6: 14}
-    for col_i, w in anchos_resumen.items():
-        ws_resumen.column_dimensions[get_column_letter(col_i)].width = w
+    col_w_sec = [22 * mm, 42 * mm, 16 * mm, 25 * mm, 26 * mm, 20 * mm, 22 * mm, 22 * mm, 19 * mm, 20 * mm, 20 * mm, 23 * mm]
+    t_sec = Table(filas_res_sec, colWidths=col_w_sec, repeatRows=1)
+    t_sec.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, 0), 7.2),
+        ("ALIGN", (0, 0), (-1, 0), "CENTER"),
+        ("FONTNAME", (0, 1), (-1, -2), "Helvetica"),
+        ("FONTSIZE", (0, 1), (-1, -2), 7.2),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#F8FAFC")]),
+        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#DBEAFE")),
+        ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+        ("FONTSIZE", (0, -1), (-1, -1), 7.5),
+        ("ALIGN", (2, 1), (-1, -1), "RIGHT"),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    story.append(t_sec)
 
-    for col_i in range(1, 44):
-        let = get_column_letter(col_i)
-        if col_i == 10:
-            ws_tabla.column_dimensions[let].width = 34
-        elif col_i in (5, 6):
-            ws_tabla.column_dimensions[let].width = 18
-        else:
-            ws_tabla.column_dimensions[let].width = 13
+    # =========================================================================
+    # PÁGINA 3+: DETALLE OPERATIVO DE TODAS LAS PLANILLAS
+    # =========================================================================
+    story.append(PageBreak())
+    story.append(Paragraph("5. DETALLE OPERATIVO POR REGISTRO", st_seccion))
 
-    ws_deten.column_dimensions["A"].width = 14
-    ws_deten.column_dimensions["B"].width = 18
-    ws_deten.column_dimensions["C"].width = 24
-    ws_deten.column_dimensions["D"].width = 18
-    ws_deten.column_dimensions["E"].width = 12
-    ws_deten.column_dimensions["F"].width = 45
+    hdr_det_op = [
+        Paragraph("ID", st_celda_hdr),
+        Paragraph("Fecha", st_celda_hdr),
+        Paragraph("Turno", st_celda_hdr),
+        Paragraph("Planta", st_celda_hdr),
+        Paragraph("Sector", st_celda_hdr),
+        Paragraph("Tipo", st_celda_hdr),
+        Paragraph("Código", st_celda_hdr),
+        Paragraph("Producto", st_celda_hdr),
+        Paragraph("Hs", st_celda_hdr),
+        Paragraph("Dot.<br/>R/T", st_celda_hdr),
+        Paragraph("Prod.<br/>BU", st_celda_hdr),
+        Paragraph("Prod.<br/>Kg", st_celda_hdr),
+        Paragraph("Teór.<br/>Kg", st_celda_hdr),
+        Paragraph("%<br/>Efic.", st_celda_hdr),
+        Paragraph("Repro.<br/>Kg", st_celda_hdr),
+        Paragraph("Decom.<br/>Kg", st_celda_hdr),
+        Paragraph("Scrap<br/>Kg", st_celda_hdr),
+        Paragraph("Det.<br/>min", st_celda_hdr),
+        Paragraph("%<br/>Rend.", st_celda_hdr),
+    ]
+    data_op = [hdr_det_op]
+    for f in filas_procesadas:
+        data_op.append([
+            str(f["id"]),
+            f["fecha"],
+            f["turno"][:3],
+            f["planta"][:4],
+            Paragraph(f["sector"], st_celda),
+            f["tipo"],
+            f["codigo"],
+            Paragraph(f["descripcion"], st_celda),
+            _fmt_num(f["hs_prog"], 1),
+            f"{int(f['dot_real'])}/{int(f['dot_teor'])}",
+            _fmt_num(f["prod_bu"], 1),
+            _fmt_num(f["prod_kg"], 1),
+            _fmt_num(f["teor_kg"], 1),
+            f"{_fmt_num(f['efic_pct'], 1)}%",
+            _fmt_num(f["repro_kg"], 1),
+            _fmt_num(f["deco_kg"], 1),
+            _fmt_num(f["scrap_kg"], 2),
+            _fmt_num(f["min_deten"], 0),
+            f"{_fmt_num(f['rend_pct'], 1)}%",
+        ])
 
-    output = BytesIO()
-    wb.save(output)
-    output.seek(0)
-    return output
+    col_w_op = [
+        10 * mm, 16 * mm, 11 * mm, 12 * mm, 24 * mm, 9 * mm, 14 * mm, 48 * mm,
+        10 * mm, 11 * mm, 14 * mm, 16 * mm, 16 * mm, 12 * mm, 12 * mm, 12 * mm,
+        11 * mm, 10 * mm, 9 * mm,
+    ]
+    t_op = Table(data_op, colWidths=col_w_op, repeatRows=1)
+    t_op.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
+        ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+        ("FONTSIZE", (0, 1), (-1, -1), 6.5),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+        ("ALIGN", (0, 1), (3, -1), "CENTER"),
+        ("ALIGN", (5, 1), (6, -1), "CENTER"),
+        ("ALIGN", (8, 1), (-1, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+    ]))
+    story.append(t_op)
+
+    # =========================================================================
+    # SECCIÓN FINAL: DETALLE DE DETENCIONES REGISTRADAS
+    # =========================================================================
+    if detalle_detenciones:
+        story.append(Spacer(1, 6 * mm))
+        story.append(Paragraph("6. DETALLE DE DETENCIONES Y OBSERVACIONES", st_seccion))
+        hdr_d = ["ID Reg.", "Fecha", "Planta", "Sector", "Motivo / Taller", "Minutos", "Observación"]
+        rows_d = [hdr_d]
+        for dd in detalle_detenciones:
+            rows_d.append([
+                str(dd["id"]),
+                dd["fecha"],
+                dd["planta"],
+                dd["sector"],
+                dd["taller"],
+                _fmt_num(dd["minutos"], 0),
+                Paragraph(dd["obs"], st_celda),
+            ])
+        t_det = Table(
+            rows_d,
+            colWidths=[16 * mm, 22 * mm, 24 * mm, 42 * mm, 32 * mm, 18 * mm, 123 * mm],
+            repeatRows=1,
+        )
+        t_det.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#334155")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+            ("ALIGN", (0, 1), (1, -1), "CENTER"),
+            ("ALIGN", (5, 1), (5, -1), "RIGHT"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
+            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ]))
+        story.append(t_det)
+
+    doc.build(story)
+    buffer.seek(0)
+    return buffer

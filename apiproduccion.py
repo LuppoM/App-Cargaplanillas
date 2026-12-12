@@ -415,10 +415,10 @@ def generar_pdf_planillas(
             planta="Ambas",
             teoricos=teoricos,
         )
-        nombre_archivo = f"Informe_Planillas_General_{f_desde}_a_{f_hasta}.xlsx"
+        nombre_archivo = f"Informe_Planillas_General_{f_desde}_a_{f_hasta}.pdf"
         return StreamingResponse(
             pdf_buffer,
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            media_type="application/pdf",
             headers={
                 "Content-Disposition": f'attachment; filename="{nombre_archivo}"'
             },

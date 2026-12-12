@@ -1390,7 +1390,7 @@
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `Informe_Planillas_General_${fechaDesde}_a_${fechaHasta}.xlsx`;
+            a.download = `Informe_Planillas_General_${fechaDesde}_a_${fechaHasta}.pdf`;
             document.body.appendChild(a);
             a.click();
             a.remove();
