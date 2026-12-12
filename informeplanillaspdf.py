@@ -418,7 +418,7 @@ def _construir_workbook_desde_cero() -> openpyxl.Workbook:
 
 
 def _preservar_slicers_desde_plantilla(plantilla_path: str, xlsx_generado: BytesIO) -> BytesIO:
-    """Copia los XML de segmentadores (slicers) desde Plantilla.xlsx al archivo guardado por openpyxl."""
+    """Restaura los 6 segmentadores (slicers), sus cajas visuales en drawing1.xml y los IDs originales de tablas."""
     xlsx_generado.seek(0)
     out_final = BytesIO()
 
@@ -431,7 +431,12 @@ def _preservar_slicers_desde_plantilla(plantilla_path: str, xlsx_generado: Bytes
             xlsx_generado.seek(0)
             return xlsx_generado
 
-        # 1. Leer Content_Types de la plantilla y del generado
+        ns_main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+        ns_rel = "http://schemas.openxmlformats.org/package/2006/relationships"
+        ns_r_doc = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        ns_xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
+
+        # 1. Content_Types.xml: registrar tipos de slicers y slicerCaches
         ct_tpl = ET.fromstring(z_tpl.read("[Content_Types].xml"))
         ct_gen = ET.fromstring(z_gen.read("[Content_Types].xml"))
         ns_ct = {"ct": "http://schemas.openxmlformats.org/package/2006/content-types"}
@@ -442,13 +447,24 @@ def _preservar_slicers_desde_plantilla(plantilla_path: str, xlsx_generado: Bytes
             if ("/xl/slicers/" in part or "/xl/slicerCaches/" in part) and part not in overrides_gen:
                 ct_gen.append(el)
 
-        # 2. Leer workbook.xml y workbook.xml.rels para registrar slicerCaches
+        # 2. Restaurar IDs originales de Tabla4 (id="4") y Tabla1 (id="1") para que coincidan con slicerCache1..7
+        reemplazos: Dict[str, bytes] = {}
+        for item_name in z_gen.namelist():
+            if item_name.startswith("xl/tables/table") and item_name.endswith(".xml"):
+                tbl_xml = ET.fromstring(z_gen.read(item_name))
+                t_name = tbl_xml.attrib.get("name", "")
+                if t_name == "Tabla4":
+                    tbl_xml.attrib["id"] = "4"
+                elif t_name == "Tabla1":
+                    tbl_xml.attrib["id"] = "1"
+                reemplazos[item_name] = ET.tostring(tbl_xml, encoding="utf-8", xml_declaration=True)
+
+        # 3. workbook.xml y workbook.xml.rels: registrar slicerCaches
         wb_tpl = ET.fromstring(z_tpl.read("xl/workbook.xml"))
         wb_gen = ET.fromstring(z_gen.read("xl/workbook.xml"))
         rels_tpl = ET.fromstring(z_tpl.read("xl/_rels/workbook.xml.rels"))
         rels_gen = ET.fromstring(z_gen.read("xl/_rels/workbook.xml.rels"))
 
-        ns_rel = "http://schemas.openxmlformats.org/package/2006/relationships"
         existing_rids = {r.attrib.get("Id") for r in rels_gen.findall(f"{{{ns_rel}}}Relationship")}
         max_rid = max(
             [int(rid[3:]) for rid in existing_rids if rid and rid.startswith("rId") and rid[3:].isdigit()] + [0]
@@ -456,8 +472,7 @@ def _preservar_slicers_desde_plantilla(plantilla_path: str, xlsx_generado: Bytes
 
         rid_map: Dict[str, str] = {}
         for rel in rels_tpl.findall(f"{{{ns_rel}}}Relationship"):
-            rtype = rel.attrib.get("Type", "")
-            if "slicerCache" in rtype:
+            if "slicerCache" in rel.attrib.get("Type", ""):
                 old_id = rel.attrib["Id"]
                 max_rid += 1
                 new_id = f"rId{max_rid}"
@@ -465,23 +480,19 @@ def _preservar_slicers_desde_plantilla(plantilla_path: str, xlsx_generado: Bytes
                 rel.attrib["Id"] = new_id
                 rels_gen.append(rel)
 
-        # Copiar <extLst> con slicerCaches desde workbook.xml de la plantilla
-        ns_r_doc = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-        for ext_lst in wb_tpl.findall("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"):
+        for ext_lst in wb_tpl.findall(f"{{{ns_main}}}extLst"):
             for ext in list(ext_lst):
                 if "slicerCaches" in ext.tag or any("slicerCache" in c.tag for c in ext):
                     for sc in ext.iter():
                         old_rid = sc.attrib.get(f"{{{ns_r_doc}}}id")
                         if old_rid in rid_map:
                             sc.attrib[f"{{{ns_r_doc}}}id"] = rid_map[old_rid]
-                    target_ext_lst = wb_gen.find("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst")
+                    target_ext_lst = wb_gen.find(f"{{{ns_main}}}extLst")
                     if target_ext_lst is None:
-                        target_ext_lst = ET.SubElement(
-                            wb_gen, "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"
-                        )
+                        target_ext_lst = ET.SubElement(wb_gen, f"{{{ns_main}}}extLst")
                     target_ext_lst.append(ext)
 
-        # 3. Vincular el slicer en la hoja GRAFICOS (sheet1.xml)
+        # 4. Vincular slicer1.xml en GRAFICOS (sheet1.xml) y copiar el grupo visual de slicers en drawing1.xml
         sheet1_tpl = ET.fromstring(z_tpl.read("xl/worksheets/sheet1.xml"))
         sheet1_gen = ET.fromstring(z_gen.read("xl/worksheets/sheet1.xml"))
         s1_rels_tpl = ET.fromstring(z_tpl.read("xl/worksheets/_rels/sheet1.xml.rels"))
@@ -501,28 +512,75 @@ def _preservar_slicers_desde_plantilla(plantilla_path: str, xlsx_generado: Bytes
                 rel.attrib["Id"] = new_id
                 s1_rels_gen.append(rel)
 
-        for ext_lst in sheet1_tpl.findall("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"):
+        for ext_lst in sheet1_tpl.findall(f"{{{ns_main}}}extLst"):
             for ext in list(ext_lst):
                 if "slicerList" in ext.tag or any("slicer" in c.tag for c in ext):
                     for sl in ext.iter():
                         old_rid = sl.attrib.get(f"{{{ns_r_doc}}}id")
                         if old_rid in s1_rid_map:
                             sl.attrib[f"{{{ns_r_doc}}}id"] = s1_rid_map[old_rid]
-                    t_ext_lst = sheet1_gen.find("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst")
+                    t_ext_lst = sheet1_gen.find(f"{{{ns_main}}}extLst")
                     if t_ext_lst is None:
-                        t_ext_lst = ET.SubElement(
-                            sheet1_gen, "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"
-                        )
+                        t_ext_lst = ET.SubElement(sheet1_gen, f"{{{ns_main}}}extLst")
                     t_ext_lst.append(ext)
 
-        # 4. Escribir el ZIP final con los archivos intactos
-        reemplazos = {
-            "[Content_Types].xml": ET.tostring(ct_gen, encoding="utf-8", xml_declaration=True),
-            "xl/workbook.xml": ET.tostring(wb_gen, encoding="utf-8", xml_declaration=True),
-            "xl/_rels/workbook.xml.rels": ET.tostring(rels_gen, encoding="utf-8", xml_declaration=True),
-            "xl/worksheets/sheet1.xml": ET.tostring(sheet1_gen, encoding="utf-8", xml_declaration=True),
-            "xl/worksheets/_rels/sheet1.xml.rels": ET.tostring(s1_rels_gen, encoding="utf-8", xml_declaration=True),
-        }
+        # Inyectar las cajas visuales de los 6 slicers (<xdr:grpSp>) en drawing1.xml
+        if "xl/drawings/drawing1.xml" in z_tpl.namelist() and "xl/drawings/drawing1.xml" in z_gen.namelist():
+            d1_tpl = ET.fromstring(z_tpl.read("xl/drawings/drawing1.xml"))
+            d1_gen = ET.fromstring(z_gen.read("xl/drawings/drawing1.xml"))
+            for anchor in d1_tpl.findall(f"{{{ns_xdr}}}twoCellAnchor"):
+                if anchor.find(f"{{{ns_xdr}}}grpSp") is not None:
+                    d1_gen.append(anchor)
+            reemplazos["xl/drawings/drawing1.xml"] = ET.tostring(d1_gen, encoding="utf-8", xml_declaration=True)
+
+        # 5. También preservar slicer2.xml y drawing2.xml en DETENCIONES (sheet3.xml) si existen en la plantilla
+        if "xl/slicers/slicer2.xml" in z_tpl.namelist() and "xl/worksheets/sheet3.xml" in z_gen.namelist():
+            s3_tpl = ET.fromstring(z_tpl.read("xl/worksheets/sheet3.xml"))
+            s3_gen = ET.fromstring(z_gen.read("xl/worksheets/sheet3.xml"))
+            s3_rels_tpl = ET.fromstring(z_tpl.read("xl/worksheets/_rels/sheet3.xml.rels"))
+            s3_rels_gen = ET.fromstring(z_gen.read("xl/worksheets/_rels/sheet3.xml.rels"))
+
+            s3_existing = {r.attrib.get("Id") for r in s3_rels_gen.findall(f"{{{ns_rel}}}Relationship")}
+            s3_max = max(
+                [int(rid[3:]) for rid in s3_existing if rid and rid.startswith("rId") and rid[3:].isdigit()] + [0]
+            )
+            s3_rid_map: Dict[str, str] = {}
+            for rel in s3_rels_tpl.findall(f"{{{ns_rel}}}Relationship"):
+                rtype = rel.attrib.get("Type", "")
+                if "slicer" in rtype or "drawing" in rtype:
+                    old_id = rel.attrib["Id"]
+                    s3_max += 1
+                    new_id = f"rId{s3_max}"
+                    s3_rid_map[old_id] = new_id
+                    rel.attrib["Id"] = new_id
+                    s3_rels_gen.append(rel)
+
+            for drw in s3_tpl.findall(f"{{{ns_main}}}drawing"):
+                old_rid = drw.attrib.get(f"{{{ns_r_doc}}}id")
+                if old_rid in s3_rid_map and s3_gen.find(f"{{{ns_main}}}drawing") is None:
+                    drw.attrib[f"{{{ns_r_doc}}}id"] = s3_rid_map[old_rid]
+                    s3_gen.append(drw)
+
+            for ext_lst in s3_tpl.findall(f"{{{ns_main}}}extLst"):
+                for ext in list(ext_lst):
+                    if "slicerList" in ext.tag or any("slicer" in c.tag for c in ext):
+                        for sl in ext.iter():
+                            old_rid = sl.attrib.get(f"{{{ns_r_doc}}}id")
+                            if old_rid in s3_rid_map:
+                                sl.attrib[f"{{{ns_r_doc}}}id"] = s3_rid_map[old_rid]
+                        t_ext_lst = s3_gen.find(f"{{{ns_main}}}extLst")
+                        if t_ext_lst is None:
+                            t_ext_lst = ET.SubElement(s3_gen, f"{{{ns_main}}}extLst")
+                        t_ext_lst.append(ext)
+
+            reemplazos["xl/worksheets/sheet3.xml"] = ET.tostring(s3_gen, encoding="utf-8", xml_declaration=True)
+            reemplazos["xl/worksheets/_rels/sheet3.xml.rels"] = ET.tostring(s3_rels_gen, encoding="utf-8", xml_declaration=True)
+
+        reemplazos["[Content_Types].xml"] = ET.tostring(ct_gen, encoding="utf-8", xml_declaration=True)
+        reemplazos["xl/workbook.xml"] = ET.tostring(wb_gen, encoding="utf-8", xml_declaration=True)
+        reemplazos["xl/_rels/workbook.xml.rels"] = ET.tostring(rels_gen, encoding="utf-8", xml_declaration=True)
+        reemplazos["xl/worksheets/sheet1.xml"] = ET.tostring(sheet1_gen, encoding="utf-8", xml_declaration=True)
+        reemplazos["xl/worksheets/_rels/sheet1.xml.rels"] = ET.tostring(s1_rels_gen, encoding="utf-8", xml_declaration=True)
 
         with zipfile.ZipFile(out_final, "w", zipfile.ZIP_DEFLATED) as z_out:
             for item in z_gen.infolist():
@@ -531,6 +589,8 @@ def _preservar_slicers_desde_plantilla(plantilla_path: str, xlsx_generado: Bytes
             for sf in slicer_files:
                 if sf not in z_gen.namelist():
                     z_out.writestr(sf, z_tpl.read(sf))
+            if "xl/drawings/drawing2.xml" in z_tpl.namelist() and "xl/drawings/drawing2.xml" not in z_gen.namelist():
+                z_out.writestr("xl/drawings/drawing2.xml", z_tpl.read("xl/drawings/drawing2.xml"))
 
     out_final.seek(0)
     return out_final
@@ -633,7 +693,7 @@ def generar_pdf_informe_planillas(
 
         descripcion = ""
         marca = "Palmesano"
-        tipo = str(reg.get("tipo") or "SE").strip().upper()
+        tipo = str(reg.get("estado") or reg.get("tipo") or "SE").strip().upper()
         kg_teorico = 0.0
         prod_kg = prod_bu
         desvio_peso: Any = "N/D"
@@ -647,17 +707,23 @@ def generar_pdf_informe_planillas(
             bultos_h = float(teorico.get("bultos_hora") or 0)
             kg_teoricos_hora = float(teorico.get("kg_teoricos") or 0) or (uxb * peso_t * bultos_h)
 
-            tipo_t = str(teorico.get("tipo") or teorico.get("tipo_producto") or "").strip().upper()
+            tipo_t = str(
+                teorico.get("estado") or teorico.get("tipo") or teorico.get("tipo_producto") or ""
+            ).strip().upper()
             if tipo_t in ("MP", "PT", "SE"):
                 tipo = tipo_t
             else:
                 tipo = "PT" if uxb > 1 else "SE"
 
-            uxb_eff = uxb if uxb > 0 else 1.0
-            peso_ef = peso_prom if peso_prom > 0 else peso_t
-            peso_por_bulto = uxb_eff * peso_ef
-            if peso_por_bulto > 0:
-                prod_kg = prod_bu * peso_por_bulto
+            # Cálculo de Produccion KG consistente con el frontend
+            if uxb == 1 and peso_t == 1:
+                prod_kg = prod_bu
+            else:
+                uxb_eff = uxb if uxb > 0 else 1.0
+                peso_ef = peso_prom if peso_prom > 0 else peso_t
+                peso_por_bulto = uxb_eff * peso_ef
+                if peso_por_bulto > 0:
+                    prod_kg = prod_bu * peso_por_bulto
 
             # Fórmula idéntica a Excel:
             # =SI(DotReal>0; (KgTeoricosHora * Horas * DotReal / DotTeorica); (KgTeoricosHora * Horas))
@@ -669,7 +735,12 @@ def generar_pdf_informe_planillas(
             if peso_prom > 0 and peso_t > 0 and uxb > 1:
                 desvio_peso = round((peso_prom - peso_t) * uxb * prod_bu, 4)
 
-            ct_unit = float(teorico.get("flex_unid_kg") or teorico.get("ct_flex") or teorico.get("consumo_flex") or 0)
+            ct_unit = float(
+                teorico.get("flex_unid_kg")
+                or teorico.get("ct_flex")
+                or teorico.get("consumo_flex")
+                or 0
+            )
             if ct_unit > 0:
                 ct_flex = round(ct_unit * prod_bu, 4)
 
@@ -691,15 +762,15 @@ def generar_pdf_informe_planillas(
             round(prod_kg, 3),                                            # M: Produccion KG
             f"=IF(L{r}>0, M{r}/L{r}, 0)",                                # N: % Eficiencia
             repro_kg,                                                     # O: Reproceso KG
-            f"=IF(M{r}>0, O{r}/M{r}, 0)",                                # P: % Reproceso
+            f"=IF((O{r}+M{r})>0, O{r}/(O{r}+M{r}), 0)",                   # P: % Reproceso
             deco_kg,                                                      # Q: Decomiso KG
-            f"=IF(M{r}>0, Q{r}/M{r}, 0)",                                # R: %2 (% Decomiso)
+            f"=IF((Q{r}+M{r})>0, Q{r}/(Q{r}+M{r}), 0)",                   # R: %2 (% Decomiso)
             peso_prom if peso_prom > 0 else "N/D",                        # S: Peso Promedio
             desvio_peso,                                                  # T: KG Desvio Peso
             f'=IF(ISNUMBER(T{r}), IF(M{r}>0, T{r}/M{r}, 0), 0)',          # U: %3 (% Desvio Peso)
             scrap_kg,                                                     # V: Scrap KG
             ct_flex,                                                      # W: CT de Flex KG
-            f"=IF((V{r}+W{r})>0, V{r}/(V{r}+W{r}), IF(M{r}>0, V{r}/M{r}, 0))",  # X: %4 (% Scrap)
+            f"=IF((V{r}+W{r})>0, V{r}/(V{r}+W{r}), 0)",                   # X: %4 (% Scrap)
             *deten_vals,                                                  # Y..AJ: 12 detenciones
             f"=SUM(Y{r}:AJ{r})",                                          # AK: Total Deten
             f"=IF(D{r}>0, AK{r}/(D{r}*60), 0)",                           # AL: % In
@@ -740,10 +811,10 @@ def generar_pdf_informe_planillas(
         col_let = get_column_letter(col_sum)
         ws_tabla.cell(row=2, column=col_sum, value=f"=SUBTOTAL(9,{col_let}{start_row}:{col_let}{end_row})")
     ws_tabla.cell(row=2, column=14, value="=IF(L2>0, M2/L2, 0)")
-    ws_tabla.cell(row=2, column=16, value="=IF(M2>0, O2/M2, 0)")
-    ws_tabla.cell(row=2, column=18, value="=IF(M2>0, Q2/M2, 0)")
+    ws_tabla.cell(row=2, column=16, value="=IF((O2+M2)>0, O2/(O2+M2), 0)")
+    ws_tabla.cell(row=2, column=18, value="=IF((Q2+M2)>0, Q2/(Q2+M2), 0)")
     ws_tabla.cell(row=2, column=21, value="=IF(M2>0, T2/M2, 0)")
-    ws_tabla.cell(row=2, column=24, value="=IF((V2+W2)>0, V2/(V2+W2), IF(M2>0, V2/M2, 0))")
+    ws_tabla.cell(row=2, column=24, value="=IF((V2+W2)>0, V2/(V2+W2), 0)")
     ws_tabla.cell(row=2, column=38, value="=IF(D2>0, AK2/D2, 0)")
     ws_tabla.cell(row=2, column=41, value=f"=SUBTOTAL(9,AO{start_row}:AO{end_row})")
 
@@ -800,6 +871,13 @@ def generar_pdf_informe_planillas(
                     cell_d.border = border_cell
                     cell_d.alignment = align_center if c_i in (1, 3) else align_left
                 curr_det_row += 1
+
+    end_det_row = max(21, curr_det_row - 1)
+    if "Tabla1" in ws_deten.tables:
+        tabla_det = ws_deten.tables["Tabla1"]
+        tabla_det.ref = f"A20:D{end_det_row}"
+        if tabla_det.autoFilter is not None:
+            tabla_det.autoFilter.ref = f"A20:D{end_det_row}"
 
     output = BytesIO()
     wb.save(output)
