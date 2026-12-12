@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from reportlab.graphics.charts.barcharts import HorizontalBarChart, VerticalBarChart
 from reportlab.graphics.shapes import Drawing, String
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
@@ -212,13 +212,21 @@ def _crear_grafico_barras_horizontal(
     alto: float = 68 * mm,
 ) -> Drawing:
     d = Drawing(ancho, alto)
-    d.add(String(4, alto - 12, titulo, fontName="Helvetica-Bold", fontSize=9.5, fillColor=colors.HexColor("#1E3A5F")))
+    d.add(
+        String(
+            4,
+            alto - 12,
+            titulo,
+            fontName="Helvetica-Bold",
+            fontSize=9.5,
+            fillColor=colors.HexColor("#1E3A5F"),
+        )
+    )
 
     if not etiquetas:
         etiquetas = ["Sin datos"]
         valores = [0.0]
 
-    # Invertir orden para que el mayor quede arriba
     etiquetas_inv = list(reversed(etiquetas))
     valores_inv = list(reversed(valores))
 
@@ -241,7 +249,7 @@ def _crear_grafico_barras_horizontal(
     bc.valueAxis.gridStrokeColor = colors.HexColor("#E2E8F0")
     bc.bars[0].fillColor = colors.HexColor(color_barra)
     bc.bars[0].strokeColor = colors.HexColor(color_barra)
-    bc.barLabelFormat = f"%.1f{sufijo}" if sufijo == "%" else "%.1f"
+    bc.barLabelFormat = "%.1f%%" if sufijo == "%" else "%.1f"
     bc.barLabels.fontName = "Helvetica-Bold"
     bc.barLabels.fontSize = 7
     bc.barLabels.nudge = 8
@@ -262,7 +270,16 @@ def _crear_grafico_barras_vertical(
     alto: float = 64 * mm,
 ) -> Drawing:
     d = Drawing(ancho, alto)
-    d.add(String(4, alto - 12, titulo, fontName="Helvetica-Bold", fontSize=9.5, fillColor=colors.HexColor("#1E3A5F")))
+    d.add(
+        String(
+            4,
+            alto - 12,
+            titulo,
+            fontName="Helvetica-Bold",
+            fontSize=9.5,
+            fillColor=colors.HexColor("#1E3A5F"),
+        )
+    )
 
     if not etiquetas:
         etiquetas = ["Sin datos"]
@@ -292,7 +309,7 @@ def _crear_grafico_barras_vertical(
         bc.bars[1].fillColor = colors.HexColor(color_2)
         bc.bars[1].strokeColor = colors.HexColor(color_2)
 
-    bc.barLabelFormat = f"%.2f{sufijo}" if sufijo == "%" else "%.0f"
+    bc.barLabelFormat = "%.2f%%" if sufijo == "%" else "%.0f"
     bc.barLabels.fontName = "Helvetica-Bold"
     bc.barLabels.fontSize = 6.8
     bc.barLabels.nudge = 6
@@ -585,28 +602,33 @@ def generar_pdf_informe_planillas(
     ancho_util = landscape(A4)[0] - 20 * mm  # ~277 mm
 
     # Banner Encabezado
-    banner_data = [[
-        Paragraph(
-            f"INFORME GENERAL DE PRODUCCIÓN Y EFICIENCIA ({_fecha_a_dmy(fecha_desde)} al {_fecha_a_dmy(fecha_hasta)})",
-            st_titulo,
-        )
-    ], [
-        Paragraph(
-            f"Planta: {planta or 'Chocolates y Golosinas'}  |  Planillas analizadas: {len(filas_procesadas)}  |  Emitido: {datetime.now().strftime('%d/%m/%Y %H:%M')}",
-            st_subtitulo,
-        )
-    ]]
+    banner_data = [
+        [
+            Paragraph(
+                f"INFORME GENERAL DE PRODUCCIÓN Y EFICIENCIA ({_fecha_a_dmy(fecha_desde)} al {_fecha_a_dmy(fecha_hasta)})",
+                st_titulo,
+            )
+        ],
+        [
+            Paragraph(
+                f"Planta: {planta or 'Chocolates y Golosinas'}  |  Planillas analizadas: {len(filas_procesadas)}  |  Emitido: {datetime.now().strftime('%d/%m/%Y %H:%M')}",
+                st_subtitulo,
+            )
+        ],
+    ]
     t_banner = Table(banner_data, colWidths=[ancho_util])
-    t_banner.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
-        ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#334155")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 10),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, 0), 7),
-        ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
-        ("TOPPADDING", (0, 1), (-1, 1), 4),
-        ("BOTTOMPADDING", (0, 1), (-1, 1), 6),
-    ]))
+    t_banner.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
+            ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#334155")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 10),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+            ("TOPPADDING", (0, 0), (-1, 0), 7),
+            ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
+            ("TOPPADDING", (0, 1), (-1, 1), 4),
+            ("BOTTOMPADDING", (0, 1), (-1, 1), 6),
+        ])
+    )
     story.append(t_banner)
     story.append(Spacer(1, 5 * mm))
 
@@ -636,20 +658,22 @@ def generar_pdf_informe_planillas(
     ]
     w_card = ancho_util / 6.0
     t_kpis = Table([kpi_headers, kpi_values], colWidths=[w_card] * 6)
-    t_kpis.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F1F5F9")),
-        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#CBD5E1")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, 0), 7),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#475569")),
-        ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 1), (-1, 1), 11),
-        ("TEXTCOLOR", (0, 1), (-1, 1), colors.HexColor("#1E3A5F")),
-        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ("TOPPADDING", (0, 0), (-1, 0), 4),
-        ("BOTTOMPADDING", (0, 1), (-1, 1), 6),
-    ]))
+    t_kpis.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F1F5F9")),
+            ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#CBD5E1")),
+            ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 7),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#475569")),
+            ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 1), (-1, 1), 11),
+            ("TEXTCOLOR", (0, 1), (-1, 1), colors.HexColor("#1E3A5F")),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("TOPPADDING", (0, 0), (-1, 0), 4),
+            ("BOTTOMPADDING", (0, 1), (-1, 1), 6),
+        ])
+    )
     story.append(t_kpis)
     story.append(Spacer(1, 5 * mm))
 
@@ -682,14 +706,16 @@ def generar_pdf_informe_planillas(
     )
 
     t_graf_top = Table([[g_planta, g_mermas]], colWidths=[138 * mm, 139 * mm])
-    t_graf_top.setStyle(TableStyle([
-        ("BOX", (0, 0), (0, 0), 0.6, colors.HexColor("#CBD5E1")),
-        ("BOX", (1, 0), (1, 0), 0.6, colors.HexColor("#CBD5E1")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 3),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]))
+    t_graf_top.setStyle(
+        TableStyle([
+            ("BOX", (0, 0), (0, 0), 0.6, colors.HexColor("#CBD5E1")),
+            ("BOX", (1, 0), (1, 0), 0.6, colors.HexColor("#CBD5E1")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 3),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ])
+    )
     story.append(t_graf_top)
     story.append(Spacer(1, 4 * mm))
 
@@ -715,12 +741,14 @@ def generar_pdf_informe_planillas(
         alto=alto_g_sec,
     )
     t_graf_sec = Table([[g_sectores]], colWidths=[ancho_util])
-    t_graf_sec.setStyle(TableStyle([
-        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 3),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]))
+    t_graf_sec.setStyle(
+        TableStyle([
+            ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 3),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ])
+    )
     story.append(t_graf_sec)
 
     # =========================================================================
@@ -747,12 +775,14 @@ def generar_pdf_informe_planillas(
         alto=alto_g_det,
     )
     t_graf_det = Table([[g_detenciones]], colWidths=[ancho_util])
-    t_graf_det.setStyle(TableStyle([
-        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 3),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]))
+    t_graf_det.setStyle(
+        TableStyle([
+            ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 3),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ])
+    )
     story.append(t_graf_det)
     story.append(Spacer(1, 5 * mm))
 
@@ -810,25 +840,30 @@ def generar_pdf_informe_planillas(
         f"{_fmt_num(rend_global, 1)}%",
     ])
 
-    col_w_sec = [22 * mm, 42 * mm, 16 * mm, 25 * mm, 26 * mm, 20 * mm, 22 * mm, 22 * mm, 19 * mm, 20 * mm, 20 * mm, 23 * mm]
+    col_w_sec = [
+        22 * mm, 42 * mm, 16 * mm, 25 * mm, 26 * mm, 20 * mm,
+        22 * mm, 22 * mm, 19 * mm, 20 * mm, 20 * mm, 23 * mm,
+    ]
     t_sec = Table(filas_res_sec, colWidths=col_w_sec, repeatRows=1)
-    t_sec.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, 0), 7.2),
-        ("ALIGN", (0, 0), (-1, 0), "CENTER"),
-        ("FONTNAME", (0, 1), (-1, -2), "Helvetica"),
-        ("FONTSIZE", (0, 1), (-1, -2), 7.2),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#F8FAFC")]),
-        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#DBEAFE")),
-        ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
-        ("FONTSIZE", (0, -1), (-1, -1), 7.5),
-        ("ALIGN", (2, 1), (-1, -1), "RIGHT"),
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]))
+    t_sec.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 7.2),
+            ("ALIGN", (0, 0), (-1, 0), "CENTER"),
+            ("FONTNAME", (0, 1), (-1, -2), "Helvetica"),
+            ("FONTSIZE", (0, 1), (-1, -2), 7.2),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#F8FAFC")]),
+            ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#DBEAFE")),
+            ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+            ("FONTSIZE", (0, -1), (-1, -1), 7.5),
+            ("ALIGN", (2, 1), (-1, -1), "RIGHT"),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ])
+    )
     story.append(t_sec)
 
     # =========================================================================
@@ -888,21 +923,23 @@ def generar_pdf_informe_planillas(
         11 * mm, 10 * mm, 9 * mm,
     ]
     t_op = Table(data_op, colWidths=col_w_op, repeatRows=1)
-    t_op.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
-        ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
-        ("FONTSIZE", (0, 1), (-1, -1), 6.5),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
-        ("ALIGN", (0, 1), (3, -1), "CENTER"),
-        ("ALIGN", (5, 1), (6, -1), "CENTER"),
-        ("ALIGN", (8, 1), (-1, -1), "RIGHT"),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 2),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 2),
-        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
-    ]))
+    t_op.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
+            ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+            ("FONTSIZE", (0, 1), (-1, -1), 6.5),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+            ("ALIGN", (0, 1), (3, -1), "CENTER"),
+            ("ALIGN", (5, 1), (6, -1), "CENTER"),
+            ("ALIGN", (8, 1), (-1, -1), "RIGHT"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 2),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ])
+    )
     story.append(t_op)
 
     # =========================================================================
@@ -928,19 +965,21 @@ def generar_pdf_informe_planillas(
             colWidths=[16 * mm, 22 * mm, 24 * mm, 42 * mm, 32 * mm, 18 * mm, 123 * mm],
             repeatRows=1,
         )
-        t_det.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#334155")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 7),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
-            ("ALIGN", (0, 1), (1, -1), "CENTER"),
-            ("ALIGN", (5, 1), (5, -1), "RIGHT"),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
-            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
-        ]))
+        t_det.setStyle(
+            TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#334155")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 7),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                ("ALIGN", (0, 1), (1, -1), "CENTER"),
+                ("ALIGN", (5, 1), (5, -1), "RIGHT"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
+                ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+            ])
+        )
         story.append(t_det)
 
     doc.build(story)
