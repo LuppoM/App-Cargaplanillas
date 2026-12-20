@@ -538,6 +538,30 @@
         }
     }
 
+    // 1. Muestra claramente en qué unidad declarar y ajusta el campo de peso si aplica
+    function actualizarEtiquetaUnidadDeclaracion(teorico) {
+        const labelCant = document.querySelector('label[for="kg_cajas_reales"]') || document.getElementById('label_unidad_declaracion');
+        const inputPeso = document.getElementById('peso_promedio_unid_kg');
+
+        if (!teorico) {
+            if (labelCant) labelCant.textContent = 'Producción Real (Seleccione código)';
+            return;
+        }
+
+        const uxb = parseFloat(teorico.uxb) || 1;
+        const pesoTeorico = parseFloat(teorico.peso) || 1;
+
+        if (uxb === 1 && pesoTeorico === 1) {
+            if (labelCant) labelCant.textContent = 'Producción Real (Declarar en KG)';
+            if (inputPeso) inputPeso.value = 0;
+        } else if (uxb === 1) {
+            if (labelCant) labelCant.textContent = `Producción Real (Declarar en UNIDADES — ${pesoTeorico} kg/u)`;
+        } else {
+            if (labelCant) labelCant.textContent = `Producción Real (Declarar en CAJAS/BULTOS — ${uxb} × ${pesoTeorico} kg)`;
+        }
+    }
+
+    // 2. Evita mezclar códigos de distintos sectores
     function obtenerTeoricoValido(codigo, centroTrabajo) {
         const cod = String(codigo || '').trim().toLowerCase();
         const sec = String(centroTrabajo || '').trim().toLowerCase();
@@ -550,34 +574,29 @@
                 return codMatch && secTeor === sec;
             });
             if (exacto) return exacto;
+            return null;
         }
 
         return listaTeoricosGlobal.find(t => String(t.codigo || '').trim().toLowerCase() === cod) || null;
     }
 
+    // 3. Fórmula universal limpia: Cajas (uxb > 1), Unidades (uxb = 1, peso != 1), Kilos (uxb = 1, peso = 1)
     function calcularKgRealesDesdeInput(valorIngresado, pesoPromUnid, teorico) {
         const cantidad = parseFloat(valorIngresado) || 0;
         if (!teorico) return cantidad;
 
-        const uxb = parseFloat(teorico.uxb) || 0;
-        const pesoTeorico = parseFloat(teorico.peso) || 0;
+        const uxb = parseFloat(teorico.uxb) || 1;
+        const pesoTeorico = parseFloat(teorico.peso) || 1;
         const pesoManual = parseFloat(pesoPromUnid) || 0;
 
-        // 1. Producto medido directo en Kg (uxb = 1 y peso = 1)
+        // Kilos directos (ej: chocolate de planta de pastas, semielaborados)
         if (uxb === 1 && pesoTeorico === 1) {
             return cantidad;
         }
 
-        // 2. Producto medido en Unidades (uxb = 1 y peso unitario cargado)
-        if (uxb === 1) {
-            const pesoUnit = pesoManual > 0 ? pesoManual : pesoTeorico;
-            return pesoUnit > 0 ? (cantidad * pesoUnit) : cantidad;
-        }
-
-        // 3. Producto medido en Cajas / Bultos (uxb > 1)
+        // Unidades o Cajas: si el supervisor cargó un peso promedio real (>0), se usa; si no, el del teórico
         const pesoUnit = pesoManual > 0 ? pesoManual : pesoTeorico;
-        const factorBulto = (uxb > 0 ? uxb : 1) * pesoUnit;
-        return factorBulto > 0 ? (cantidad * factorBulto) : cantidad;
+        return cantidad * uxb * pesoUnit;
     }
 
     function calcularMetricasBase({
@@ -877,6 +896,7 @@
         if (!codInput) {
             inputDesc.value = '';
             inputDotacion.value = 0;
+            actualizarEtiquetaUnidadDeclaracion(null);
             calcularKPIsEnTiempoReal();
             return;
         }
@@ -888,6 +908,7 @@
         if (coincidenciasCodigo.length === 0) {
             inputDesc.value = 'Código no encontrado';
             inputDotacion.value = 0;
+            actualizarEtiquetaUnidadDeclaracion(null);
             calcularKPIsEnTiempoReal();
             return;
         }
@@ -895,6 +916,7 @@
         if (!sectorInput) {
             inputDesc.value = 'Seleccione primero un sector';
             inputDotacion.value = 0;
+            actualizarEtiquetaUnidadDeclaracion(null);
             calcularKPIsEnTiempoReal();
             return;
         }
@@ -907,6 +929,7 @@
         if (teoricoValido) {
             inputDesc.value = teoricoValido.descripcion || 'Sin descripción';
             inputDotacion.value = teoricoValido.dotacion || 0;
+            actualizarEtiquetaUnidadDeclaracion(teoricoValido);
         } else {
             const sectoresValidos = coincidenciasCodigo
                 .map(t => t.centro_trabajo || t.sector)
@@ -914,6 +937,7 @@
                 .join(' / ');
             inputDesc.value = `Pertenece a: ${sectoresValidos || 'otro sector'}`;
             inputDotacion.value = 0;
+            actualizarEtiquetaUnidadDeclaracion(null);
         }
 
         calcularKPIsEnTiempoReal();
@@ -934,6 +958,7 @@
         }
 
         poblarComboSectores();
+        actualizarEtiquetaUnidadDeclaracion(null);
         calcularKPIsEnTiempoReal();
         calcularIncidenciaDetenciones();
 
@@ -979,6 +1004,7 @@
             if (elObs) elObs.value = '';
         });
 
+        actualizarEtiquetaUnidadDeclaracion(null);
         calcularKPIsEnTiempoReal();
         calcularIncidenciaDetenciones();
 
@@ -1297,7 +1323,7 @@
         calcularKPIsEnTiempoReal();
     }
 
-    // --- FUNCIONES INFORME EXCEL POR RANGO DE FECHAS ---
+    // --- FUNCIONES INFORME EXCEL/PDF POR RANGO DE FECHAS ---
     function abrirModalPdfPlanillas() {
         const hoy = hoyLocalIso();
         const filtroFecha = document.getElementById('filtro-fecha')?.value;
