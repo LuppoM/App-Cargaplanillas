@@ -651,9 +651,9 @@
         // 1. Eficiencia: Kg Reales / Kg Teóricos
         const eficRealPct = kgTeorico > 0 ? ((kgReales / kgTeorico) * 100) : 0;
 
-        // 2. Reproceso y Decomiso: sobre Kg Reales
-        const reprocesoPct = kgReales > 0 ? ((repKg / kgReales) * 100) : 0;
-        const decomisoPct = kgReales > 0 ? ((decKg / kgReales) * 100) : 0;
+        // 2. Reproceso y Decomiso: idéntico al Excel y PDF -> Merma / (Merma + Kg Reales)
+        const reprocesoPct = (repKg + kgReales) > 0 ? ((repKg / (repKg + kgReales)) * 100) : 0;
+        const decomisoPct = (decKg + kgReales) > 0 ? ((decKg / (decKg + kgReales)) * 100) : 0;
 
         // 3. Scrap: Scrap / (Scrap + Consumo Flexible)
         const consumoFlexibleKg = cant * flexUnidKg;
