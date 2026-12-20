@@ -561,7 +561,7 @@
         }
     }
 
-    // 2. Evita mezclar códigos de distintos sectores
+    // 2. Evita mezclar códigos de distintos sectores (equivale a C2 + TRIM(B2) del Excel)
     function obtenerTeoricoValido(codigo, centroTrabajo) {
         const cod = String(codigo || '').trim().toLowerCase();
         const sec = String(centroTrabajo || '').trim().toLowerCase();
@@ -580,25 +580,23 @@
         return listaTeoricosGlobal.find(t => String(t.codigo || '').trim().toLowerCase() === cod) || null;
     }
 
-    // 3. Fórmula universal limpia: Cajas (uxb > 1), Unidades (uxb = 1, peso != 1), Kilos (uxb = 1, peso = 1)
-    function calcularKgRealesDesdeInput(valorIngresado, pesoPromUnid, teorico) {
+    // 3. Exacto al Excel: AD2 = F2 * AR2 (donde AR2 = UXB * Peso_Teorico)
+    function calcularKgRealesDesdeInput(valorIngresado, teorico) {
         const cantidad = parseFloat(valorIngresado) || 0;
         if (!teorico) return cantidad;
 
         const uxb = parseFloat(teorico.uxb) || 1;
         const pesoTeorico = parseFloat(teorico.peso) || 1;
-        const pesoManual = parseFloat(pesoPromUnid) || 0;
 
         // Kilos directos (ej: chocolate de planta de pastas, semielaborados)
         if (uxb === 1 && pesoTeorico === 1) {
             return cantidad;
         }
 
-        // Unidades o Cajas: si el supervisor cargó un peso promedio real (>0), se usa; si no, el del teórico
-        const pesoUnit = pesoManual > 0 ? pesoManual : pesoTeorico;
-        return cantidad * uxb * pesoUnit;
+        return cantidad * uxb * pesoTeorico;
     }
 
+    // 4. Lógica exacta del Excel Libro1.xlsx adaptada a PostgreSQL (`teoricos` y `planillas`)
     function calcularMetricasBase({
         horasTrabajadas,
         cantidadIngresada,
@@ -611,68 +609,89 @@
         dotacionTeoricaItem,
         dotacionRealItem
     }) {
-        const hsTrab = parseFloat(horasTrabajadas) || 0;
-        const cant = parseFloat(cantidadIngresada) || 0;
-        const decKg = parseFloat(decomisoKg) || 0;
-        const repKg = parseFloat(reprocesoKg) || 0;
-        const scrKg = parseFloat(scrapKg) || 0;
-        const minDet = parseFloat(minutosDetencion) || 0;
+        const hsTrab = parseFloat(horasTrabajadas) || 0; // E2
+        const cant = parseFloat(cantidadIngresada) || 0;  // F2 (Kg/cajas Reales)
+        const pesoProm = parseFloat(pesoPromUnid) || 0;   // J2 (Peso Promedio Unid kg)
+        const decKg = parseFloat(decomisoKg) || 0;        // G2
+        const repKg = parseFloat(reprocesoKg) || 0;       // H2
+        const scrKg = parseFloat(scrapKg) || 0;           // I2
+        const minDet = parseFloat(minutosDetencion) || 0; // AK2 (SUM K2:V2)
 
-        const kgReales = calcularKgRealesDesdeInput(cant, pesoPromUnid, teorico);
+        // Datos maestros desde tabla `teoricos`
+        const uxb = teorico ? (parseFloat(teorico.uxb) || 0) : 0;
+        const pesoTeorico = teorico ? (parseFloat(teorico.peso) || 0) : 0;
+        const bultosHora = teorico ? (parseFloat(teorico.bultos_hora) || 0) : 0;
+        const kgTeoricosHora = teorico
+            ? (parseFloat(teorico.kg_teoricos) || (uxb * pesoTeorico * bultosHora))
+            : 0;
+        const flexUnidKg = teorico ? (parseFloat(teorico.flex_unid_kg ?? teorico.ct_flex) || 0) : 0;
 
-        // Priorizar siempre la dotación del maestro teórico si existe; si no, usar la del registro
+        // D2: Dot Teórica
         const dotTeoricaMaestro = teorico ? (parseFloat(teorico.dotacion) || 0) : 0;
         const dotTeorica = dotTeoricaMaestro > 0 ? dotTeoricaMaestro : (parseFloat(dotacionTeoricaItem) || 0);
 
-        const dotReal = (dotacionRealItem !== null && dotacionRealItem !== undefined && String(dotacionRealItem).trim() !== "")
+        // W2: Dotación Real
+        const dotRealInput = (dotacionRealItem !== null && dotacionRealItem !== undefined && String(dotacionRealItem).trim() !== "")
             ? (parseFloat(dotacionRealItem) || 0)
             : 0;
 
+        // AS2: Dotación Real Final
+        const dotRealFinal = dotRealInput > 0 ? dotRealInput : dotTeorica;
+
+        // AD2: Kg Reales = F2 * AR2 (UXB * Peso_Teorico)
+        const kgReales = calcularKgRealesDesdeInput(cant, teorico);
+
+        // AA2: Kg Teórico = SI(W2>0, (KgTeoHora * E2 * W2 / D2), (KgTeoHora * E2))
         let kgTeorico = 0;
-        let flexUnidKg = 0;
-
-        if (teorico) {
-            const peso = parseFloat(teorico.peso) || 0;
-            const uxb = parseFloat(teorico.uxb) || 0;
-            const bultosHora = parseFloat(teorico.bultos_hora) || 0;
-            const kgTeoricosHora = parseFloat(teorico.kg_teoricos) || (uxb * peso * bultosHora);
-
-            flexUnidKg = parseFloat(teorico.flex_unid_kg ?? teorico.ct_flex) || 0;
-
-            // Fórmula idéntica a Excel:
-            // =SI(DotReal > 0; (KgTeoricosHora * Horas * DotReal / DotTeorica); (KgTeoricosHora * Horas))
-            if (dotReal > 0 && dotTeorica > 0) {
-                kgTeorico = kgTeoricosHora * hsTrab * (dotReal / dotTeorica);
-            } else {
-                kgTeorico = kgTeoricosHora * hsTrab;
-            }
+        if (dotRealInput > 0 && dotTeorica > 0) {
+            kgTeorico = kgTeoricosHora * hsTrab * (dotRealInput / dotTeorica);
+        } else {
+            kgTeorico = kgTeoricosHora * hsTrab;
         }
 
-        // 1. Eficiencia: Kg Reales / Kg Teóricos
-        const eficRealPct = kgTeorico > 0 ? ((kgReales / kgTeorico) * 100) : 0;
+        // AE2: Efic Real (%) = AD2 / AA2
+        const eficRealPct = kgTeorico > 0 ? (kgReales / kgTeorico) * 100 : 0;
 
-        // 2. Reproceso y Decomiso: idéntico al Excel y PDF -> Merma / (Merma + Kg Reales)
-        const reprocesoPct = (repKg + kgReales) > 0 ? ((repKg / (repKg + kgReales)) * 100) : 0;
-        const decomisoPct = (decKg + kgReales) > 0 ? ((decKg / (decKg + kgReales)) * 100) : 0;
+        // AG2: Reproceso (%) = SI(F2=0, 0, H2 / (H2 + AD2))
+        const reprocesoPct = (cant > 0 && (repKg + kgReales) > 0)
+            ? (repKg / (repKg + kgReales)) * 100
+            : 0;
 
-        // 3. Scrap: Scrap / (Scrap + Consumo Flexible)
-        const consumoFlexibleKg = cant * flexUnidKg;
-        let scrapPct = 0;
-        if (scrKg > 0) {
-            if (consumoFlexibleKg > 0) {
-                scrapPct = (scrKg / (scrKg + consumoFlexibleKg)) * 100;
-            } else if (kgReales > 0) {
-                scrapPct = (scrKg / kgReales) * 100;
-            }
-        }
+        // AH2: Decomiso (%) = SI(F2=0, 0, G2 / (G2 + AD2))
+        const decomisoPct = (cant > 0 && (decKg + kgReales) > 0)
+            ? (decKg / (decKg + kgReales)) * 100
+            : 0;
 
-        // 4. Incidencia de detenciones (minDet en minutos)
-        const hsDetencion = minDet / 60;
-        const incidenciaPct = hsTrab > 0 ? ((hsDetencion / hsTrab) * 100) : 0;
+        // AC2: DesvíoPeso (kg) = (J2 - Peso) * (UXB * F2)
+        const desvioPesoKg = (pesoProm > 0 && teorico && uxb > 0)
+            ? (pesoProm - pesoTeorico) * (uxb * cant)
+            : 0;
 
-        // 5. Rendimiento: Eficiencia Real % + Mermas % + Incidencia %
-        const mermaTotalPct = decomisoPct + reprocesoPct + scrapPct;
-        const rendimientoPct = eficRealPct + mermaTotalPct + incidenciaPct;
+        // AI2: DesvíoPeso (%) = SI(J2="N/D", 0, AC2 / (AC2 + AD2))
+        const desvioPesoPct = (pesoProm > 0 && (desvioPesoKg + kgReales) !== 0)
+            ? (desvioPesoKg / (desvioPesoKg + kgReales)) * 100
+            : 0;
+
+        // AF2: Consumo Flex (kg) = FlexUnid(kg) * UXB * F2
+        const consumoFlexibleKg = flexUnidKg * uxb * cant;
+
+        // AJ2: Scrap (%) = SI(I2="", 0, I2 / (AF2 + I2))
+        const scrapPct = (scrKg > 0 && (consumoFlexibleKg + scrKg) > 0)
+            ? (scrKg / (consumoFlexibleKg + scrKg)) * 100
+            : 0;
+
+        // AL2: Incidencia (%) = AK2 / (E2 * 60)
+        const incidenciaPct = hsTrab > 0 ? (minDet / (hsTrab * 60)) * 100 : 0;
+
+        // AU2: Rendimiento (%) = AE2 + AG2 + AH2 + AL2 (sin sumar Scrap%, exacto al Excel)
+        const rendimientoPct = hsTrab > 0
+            ? (eficRealPct + reprocesoPct + decomisoPct + incidenciaPct)
+            : 0;
+
+        // AM2, AN2, AT2
+        const hhTeorica = dotTeorica * hsTrab;
+        const hhReal = dotRealFinal * hsTrab;
+        const ttMinutosHombre = dotRealFinal * hsTrab * 60;
 
         return {
             kgReales,
@@ -680,11 +699,17 @@
             eficRealPct,
             reprocesoPct,
             decomisoPct,
+            desvioPesoKg,
+            desvioPesoPct,
+            consumoFlexibleKg,
             scrapPct,
             incidenciaPct,
             rendimientoPct,
             dotTeorica,
-            dotReal: dotReal > 0 ? dotReal : dotTeorica
+            dotReal: dotRealFinal,
+            hhTeorica,
+            hhReal,
+            ttMinutosHombre
         };
     }
 
@@ -716,25 +741,23 @@
             dotacionRealItem: item.dotacion_real
         });
 
-        const hsTrab = parseFloat(item.horas_trabajadas) || 0;
-        const hhReal = hsTrab * m.dotReal;
-        const hhTeorica = hsTrab * m.dotTeorica;
-
         return {
             kgReales: m.kgReales.toFixed(2),
             kgTeorico: m.kgTeorico.toFixed(2),
             eficRealPct: m.eficRealPct.toFixed(1),
             reprocesoPct: m.reprocesoPct.toFixed(2),
             decomisoPct: m.decomisoPct.toFixed(2),
+            desvioPesoKg: m.desvioPesoKg.toFixed(2),
+            desvioPesoPct: m.desvioPesoPct.toFixed(2),
             scrapPct: m.scrapPct.toFixed(2),
             incidenciaPct: m.incidenciaPct.toFixed(1),
             rendimientoPct: m.rendimientoPct.toFixed(1),
             dotTeorica: m.dotTeorica,
             dotReal: m.dotReal,
-            hhReal: hhReal.toFixed(1),
-            hhTeorica: hhTeorica.toFixed(1),
-            kgPorHHReal: (hhReal > 0 ? m.kgReales / hhReal : 0).toFixed(1),
-            kgPorHHTeorica: (hhTeorica > 0 ? m.kgTeorico / hhTeorica : 0).toFixed(1)
+            hhReal: m.hhReal.toFixed(1),
+            hhTeorica: m.hhTeorica.toFixed(1),
+            kgPorHHReal: (m.hhReal > 0 ? m.kgReales / m.hhReal : 0).toFixed(1),
+            kgPorHHTeorica: (m.hhTeorica > 0 ? m.kgTeorico / m.hhTeorica : 0).toFixed(1)
         };
     }
 
