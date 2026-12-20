@@ -412,7 +412,6 @@
             });
         }
 
-        // Recálculo en vivo al editar producción, mermas o dotación
         const camposProduccion = [
             'kg_cajas_reales',
             'peso_promedio_unid_kg',
@@ -430,7 +429,6 @@
             }
         });
 
-        // Enganchar eventos del buscador y filtro de fecha automáticamente
         const inputBuscar = document.getElementById('input-buscar');
         if (inputBuscar) {
             inputBuscar.addEventListener('input', aplicarFiltros);
@@ -442,7 +440,6 @@
             filtroFecha.addEventListener('change', aplicarFiltros);
         }
 
-        // Enganchar botón Modificar si no tiene onclick en el HTML
         const btnMod = document.getElementById('btn-modificar') || document.getElementById('btnModificar');
         if (btnMod && !btnMod.getAttribute('onclick')) {
             btnMod.addEventListener('click', modificarSeleccionada);
@@ -538,7 +535,7 @@
         }
     }
 
-    // 1. Muestra claramente en qué unidad declarar y ajusta el campo de peso si aplica
+    // Muestra claramente en qué unidad declarar según uxb y peso de la tabla `teoricos`
     function actualizarEtiquetaUnidadDeclaracion(teorico) {
         const labelCant = document.querySelector('label[for="kg_cajas_reales"]') || document.getElementById('label_unidad_declaracion');
         const inputPeso = document.getElementById('peso_promedio_unid_kg');
@@ -561,7 +558,7 @@
         }
     }
 
-    // 2. Evita mezclar códigos de distintos sectores (equivale a C2 + TRIM(B2) del Excel)
+    // Cruce exacto al Excel: Codigo (texto) + TRIM(Centro de Trabajo)
     function obtenerTeoricoValido(codigo, centroTrabajo) {
         const cod = String(codigo || '').trim().toLowerCase();
         const sec = String(centroTrabajo || '').trim().toLowerCase();
@@ -573,14 +570,13 @@
                 const secTeor = String(t.centro_trabajo || t.sector || '').trim().toLowerCase();
                 return codMatch && secTeor === sec;
             });
-            if (exacto) return exacto;
-            return null;
+            return exacto || null;
         }
 
         return listaTeoricosGlobal.find(t => String(t.codigo || '').trim().toLowerCase() === cod) || null;
     }
 
-    // 3. Exacto al Excel: AD2 = F2 * AR2 (donde AR2 = UXB * Peso_Teorico)
+    // Exacto al Excel: AD2 = F2 * AR2 (donde AR2 = UXB * Peso_Teorico)
     function calcularKgRealesDesdeInput(valorIngresado, teorico) {
         const cantidad = parseFloat(valorIngresado) || 0;
         if (!teorico) return cantidad;
@@ -588,7 +584,6 @@
         const uxb = parseFloat(teorico.uxb) || 1;
         const pesoTeorico = parseFloat(teorico.peso) || 1;
 
-        // Kilos directos (ej: chocolate de planta de pastas, semielaborados)
         if (uxb === 1 && pesoTeorico === 1) {
             return cantidad;
         }
@@ -596,7 +591,7 @@
         return cantidad * uxb * pesoTeorico;
     }
 
-    // 4. Lógica exacta del Excel Libro1.xlsx adaptada a PostgreSQL (`teoricos` y `planillas`)
+    // Lógica exacta de la hoja Registros de Libro1.xlsx adaptada a PostgreSQL
     function calcularMetricasBase({
         horasTrabajadas,
         cantidadIngresada,
@@ -1002,7 +997,6 @@
         document.getElementById('form-planilla').reset();
         document.getElementById('planilla-id').value = '';
 
-        // Conservar los 3 datos de cabecera
         document.getElementById('fecha').value = fechaActual;
         document.getElementById('turno').value = turnoActual;
         document.getElementById('centro_trabajo').value = sectorActual;
@@ -1081,7 +1075,6 @@
         document.getElementById('codigo').value = r.codigo || '';
         buscarDescripcionYTeoricoAuto();
 
-        // Respaldo: solo usar dotacion_teorica guardada en planilla si el maestro teórico no la definió
         const teoricoActual = obtenerTeoricoValido(r.codigo, selectSec.value);
         if (!teoricoActual || !(parseFloat(teoricoActual.dotacion) > 0)) {
             document.getElementById('dotacion_teorica').value = r.dotacion_teorica ?? 0;
@@ -1346,7 +1339,7 @@
         calcularKPIsEnTiempoReal();
     }
 
-    // --- FUNCIONES INFORME EXCEL/PDF POR RANGO DE FECHAS ---
+    // --- FUNCIONES INFORME PDF POR RANGO DE FECHAS ---
     function abrirModalPdfPlanillas() {
         const hoy = hoyLocalIso();
         const filtroFecha = document.getElementById('filtro-fecha')?.value;
@@ -1454,7 +1447,6 @@
         }
     }
 
-    // Alias por si el botón HTML llama a otro nombre de función
     function editarSeleccionada() { modificarSeleccionada(); }
     function editarPlanilla(id) { id ? modificarPlanilla(id) : modificarSeleccionada(); }
     function abrirModalEditar() { modificarSeleccionada(); }
