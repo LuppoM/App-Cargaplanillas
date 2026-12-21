@@ -36,6 +36,7 @@ def _normalizar_texto(texto: str) -> str:
     return " ".join(txt.split())
 
 
+
 def calcular_datos_fecha(fecha_str: str) -> Dict[str, int]:
     """
     Calcula n_semana (domingo inicio):
@@ -368,7 +369,8 @@ def eliminar_decomiso(id_decomiso: int) -> bool:
 
 def obtener_resumen_semanal(anio: int, n_semana: int) -> Dict[str, Any]:
     """
-    Cruza Kg elaborados (public.planillas) vs Kg decomiso (public.decomisos)
+    Cruza Kg elaborados (public.planillas) vs Kg decomiso
+    (sumando tanto public.planillas.decomiso_kg como public.decomisos.peso)
     para los sectores de Chocolate en public.sectores.
     """
     with obtener_conexion() as conn:
@@ -376,15 +378,22 @@ def obtener_resumen_semanal(anio: int, n_semana: int) -> Dict[str, Any]:
             sectores_choco = _consultar_sectores_chocolate(cur)
             mapa_oficial = {_normalizar_texto(s): s for s in sectores_choco}
             cols_deco = _columnas_tabla(cur, "decomisos")
+            cols_plan = _columnas_tabla(cur, "planillas")
 
             kg_elaborados_map: Dict[str, float] = {s: 0.0 for s in sectores_choco}
             kg_decomiso_map: Dict[str, float] = {s: 0.0 for s in sectores_choco}
 
-            # 1. Kg elaborados desde public.planillas
+            # 1. Kg elaborados + decomiso_kg desde public.planillas
+            sel_deco_plan = (
+                "COALESCE(SUM(decomiso_kg), 0) AS total_decomiso"
+                if "decomiso_kg" in cols_plan
+                else "0 AS total_decomiso"
+            )
             cur.execute(
                 f"""
                 SELECT TRIM(centro_trabajo) AS linea,
-                       COALESCE(SUM(kg_cajas_reales), 0) AS total_kg
+                       COALESCE(SUM(kg_cajas_reales), 0) AS total_kg,
+                       {sel_deco_plan}
                 FROM public.planillas
                 WHERE EXTRACT(YEAR FROM fecha)::int = %s
                   AND {EXPR_SEMANA_SQL} = %s
@@ -395,25 +404,25 @@ def obtener_resumen_semanal(anio: int, n_semana: int) -> Dict[str, Any]:
             )
             for row in cur.fetchall():
                 kg_f = float(row["total_kg"] or 0)
+                deco_plan_f = float(row["total_decomiso"] or 0)
                 key = _normalizar_texto(row["linea"])
 
                 if key in mapa_oficial:
-                    kg_elaborados_map[mapa_oficial[key]] += kg_f
+                    destino = mapa_oficial[key]
                 elif key.startswith("boiler") and "boiler" in mapa_oficial:
-                    kg_elaborados_map[mapa_oficial["boiler"]] += kg_f
+                    destino = mapa_oficial["boiler"]
                 else:
                     destino = next(
                         (oficial for norm, oficial in mapa_oficial.items()
                          if norm and norm != "sin identificacion" and (norm in key or key in norm)),
-                        None,
+                        mapa_oficial.get("sin identificacion", "Sin identificacion"),
                     )
-                    if destino:
-                        kg_elaborados_map[destino] += kg_f
-                    else:
-                        sin_id = mapa_oficial.get("sin identificacion", "Sin identificacion")
-                        kg_elaborados_map[sin_id] += kg_f
 
-            # 2. Kg decomiso desde public.decomisos
+                kg_elaborados_map[destino] += kg_f
+                if deco_plan_f > 0:
+                    kg_decomiso_map[destino] += deco_plan_f
+
+            # 2. Kg decomiso desde public.decomisos (se suma a lo de planillas)
             if cols_deco and "sector" in cols_deco and "peso" in cols_deco:
                 cond_deco = []
                 params_deco: List[Any] = []
