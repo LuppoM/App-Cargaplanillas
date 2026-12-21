@@ -13,15 +13,20 @@
             padding: 12px 10px !important;
             vertical-align: middle;
         }
+        #filaCargaDirecta {
+            background-color: #eef2f6 !important;
+            border-bottom: 3px solid #cbd5e1 !important;
+        }
         #filaCargaDirecta td {
-            padding: 10px 8px !important;
+            padding: 12px 8px !important;
+            border-bottom: 3px solid #cbd5e1 !important;
         }
         #filaCargaDirecta input,
         #filaCargaDirecta select {
             height: 38px;
             padding: 6px 10px;
             font-size: 0.95rem;
-            border: 1px solid #cbd5e1;
+            border: 1px solid #94a3b8;
             border-radius: 6px;
             box-sizing: border-box;
             background-color: #ffffff;
@@ -31,6 +36,13 @@
             outline: none;
             border-color: #b91c1c;
             box-shadow: 0 0 0 2px rgba(185, 28, 28, 0.12);
+        }
+        .tabla-carga-directa tbody tr {
+            background-color: #ffffff;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .tabla-carga-directa tbody tr:nth-child(even) {
+            background-color: #f8fafc;
         }
         .tabla-carga-directa tbody tr td {
             font-size: 0.95rem;
@@ -114,7 +126,7 @@
                             <th>Acciones</th>
                         </tr>
                         <!-- Fila de carga directa dentro de la tabla -->
-                        <tr id="filaCargaDirecta" style="background: #f3f4f6;">
+                        <tr id="filaCargaDirecta">
                             <td>
                                 <input type="hidden" id="editId" value="">
                                 <input type="date" id="fecha" required onchange="actualizarInfoFecha()" style="width: 100%; min-width: 120px;">
@@ -128,13 +140,13 @@
                                 </select>
                             </td>
                             <td>
-                                <input type="text" id="motivo" list="listaMotivos" placeholder="Ej: Piso..." required style="width: 100%; min-width: 110px;">
+                                <input type="text" id="motivo" autocomplete="off" placeholder="Ej: Piso..." required style="width: 100%; min-width: 110px;">
                             </td>
                             <td>
                                 <input type="number" id="peso" step="0.001" min="0.001" placeholder="Ej: 8.50" required style="width: 100%; min-width: 80px; text-align: right;">
                             </td>
                             <td>
-                                <input type="text" id="responsable" list="listaResponsables" placeholder="Nombre" style="width: 100%; min-width: 100px;">
+                                <input type="text" id="responsable" autocomplete="off" placeholder="Nombre" style="width: 100%; min-width: 100px;">
                             </td>
                             <td style="white-space: nowrap;">
                                 <button type="button" class="btn btn-primary btn-accion" id="btnGuardar" onclick="guardarDecomiso()">Guardar</button>
