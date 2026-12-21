@@ -602,10 +602,11 @@
         minutosDetencion,
         teorico,
         dotacionTeoricaItem,
-        dotacionRealItem
+        dotacionRealItem,
+        yaEsKg = false
     }) {
         const hsTrab = parseFloat(horasTrabajadas) || 0; // E2
-        const cant = parseFloat(cantidadIngresada) || 0;  // F2 (Kg/cajas Reales)
+        const cant = parseFloat(cantidadIngresada) || 0;  // F2 (Unidades/cajas o KG según yaEsKg)
         const pesoProm = parseFloat(pesoPromUnid) || 0;   // J2 (Peso Promedio Unid kg)
         const decKg = parseFloat(decomisoKg) || 0;        // G2
         const repKg = parseFloat(reprocesoKg) || 0;       // H2
@@ -633,8 +634,10 @@
         // AS2: Dotación Real Final
         const dotRealFinal = dotRealInput > 0 ? dotRealInput : dotTeorica;
 
-        // AD2: Kg Reales = F2 * AR2 (UXB * Peso_Teorico)
-        const kgReales = calcularKgRealesDesdeInput(cant, teorico);
+        // AD2: Kg Reales (si ya viene en KG desde PostgreSQL, no se vuelve a multiplicar)
+        const kgReales = yaEsKg
+            ? cant
+            : calcularKgRealesDesdeInput(cant, teorico);
 
         // AA2: Kg Teórico = SI(W2>0, (KgTeoHora * E2 * W2 / D2), (KgTeoHora * E2))
         let kgTeorico = 0;
@@ -657,9 +660,14 @@
             ? (decKg / (decKg + kgReales)) * 100
             : 0;
 
+        // Unidades equivalentes (UXB * F2) para DesvíoPeso y Consumo Flex
+        const unidadesEquiv = yaEsKg
+            ? (pesoTeorico > 0 ? kgReales / pesoTeorico : 0)
+            : (uxb * cant);
+
         // AC2: DesvíoPeso (kg) = (J2 - Peso) * (UXB * F2)
-        const desvioPesoKg = (pesoProm > 0 && teorico && uxb > 0)
-            ? (pesoProm - pesoTeorico) * (uxb * cant)
+        const desvioPesoKg = (pesoProm > 0 && teorico && unidadesEquiv > 0)
+            ? (pesoProm - pesoTeorico) * unidadesEquiv
             : 0;
 
         // AI2: DesvíoPeso (%) = SI(J2="N/D", 0, AC2 / (AC2 + AD2))
@@ -668,7 +676,7 @@
             : 0;
 
         // AF2: Consumo Flex (kg) = FlexUnid(kg) * UXB * F2
-        const consumoFlexibleKg = flexUnidKg * uxb * cant;
+        const consumoFlexibleKg = flexUnidKg * unidadesEquiv;
 
         // AJ2: Scrap (%) = SI(I2="", 0, I2 / (AF2 + I2))
         const scrapPct = (scrKg > 0 && (consumoFlexibleKg + scrKg) > 0)
@@ -733,7 +741,8 @@
             minutosDetencion: ttDetencionesMin,
             teorico,
             dotacionTeoricaItem: item.dotacion_teorica,
-            dotacionRealItem: item.dotacion_real
+            dotacionRealItem: item.dotacion_real,
+            yaEsKg: true
         });
 
         return {
@@ -781,7 +790,8 @@
             minutosDetencion: totalMinDetencion,
             teorico,
             dotacionTeoricaItem: document.getElementById('dotacion_teorica')?.value,
-            dotacionRealItem: document.getElementById('dotacion_real')?.value
+            dotacionRealItem: document.getElementById('dotacion_real')?.value,
+            yaEsKg: false
         });
 
         const elEfic = document.getElementById('kpi_efic_real');
@@ -1196,6 +1206,10 @@
             }
         });
 
+        // Convierte las unidades/cajas ingresadas a KG para guardar siempre en KG en PostgreSQL
+        const valorInput = parseFloat(document.getElementById('kg_cajas_reales').value) || 0;
+        const kgRealesParaGuardar = calcularKgRealesDesdeInput(valorInput, teoricoExacto);
+
         const payload = {
             fecha: dmyAIso(document.getElementById('fecha').value),
             planta: plantaActual,
@@ -1205,7 +1219,7 @@
             horas_trabajadas: parseFloat(document.getElementById('horas_trabajadas').value) || 0,
             dotacion_teorica: dotTeorica,
             dotacion_real: dotRealVal !== "" ? parseFloat(dotRealVal) : dotTeorica,
-            kg_cajas_reales: parseFloat(document.getElementById('kg_cajas_reales').value) || 0,
+            kg_cajas_reales: kgRealesParaGuardar,
             peso_promedio_unid_kg: parseFloat(document.getElementById('peso_promedio_unid_kg').value) || 0,
             decomiso_kg: parseFloat(document.getElementById('decomiso_kg').value) || 0,
             reproceso_kg: parseFloat(document.getElementById('reproceso_kg').value) || 0,
