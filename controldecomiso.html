@@ -7,6 +7,41 @@
     <link rel="icon" type="image/x-icon" href="/static/icono.ico">
     <link rel="stylesheet" href="/static/controldecomisovista.css">
     <script src="/static/seguridad.js"></script>
+    <style>
+        .tabla-carga-directa th,
+        .tabla-carga-directa td {
+            padding: 12px 10px !important;
+            vertical-align: middle;
+        }
+        #filaCargaDirecta td {
+            padding: 10px 8px !important;
+        }
+        #filaCargaDirecta input,
+        #filaCargaDirecta select {
+            height: 38px;
+            padding: 6px 10px;
+            font-size: 0.95rem;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            box-sizing: border-box;
+            background-color: #ffffff;
+        }
+        #filaCargaDirecta input:focus,
+        #filaCargaDirecta select:focus {
+            outline: none;
+            border-color: #b91c1c;
+            box-shadow: 0 0 0 2px rgba(185, 28, 28, 0.12);
+        }
+        .tabla-carga-directa tbody tr td {
+            font-size: 0.95rem;
+        }
+        .btn-accion {
+            padding: 7px 12px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            border-radius: 6px;
+        }
+    </style>
 </head>
 <body>
 
@@ -14,7 +49,7 @@
         <h1>CONTROL Y RELEVAMIENTO DE DECOMISOS · CHOCOLATES</h1>
         <div class="topbar-actions">
             <button type="button" class="btn btn-pdf" onclick="descargarPdfInforme()">Generar PDF Informe</button>
-            <a href="/" class="btn btn-volver">⬅ Volver al Inicio</a>
+            <a href="/" class="btn btn-volver">Volver al Inicio</a>
         </div>
     </div>
 
@@ -102,13 +137,13 @@
                                 <input type="text" id="responsable" list="listaResponsables" placeholder="Nombre" style="width: 100%; min-width: 100px;">
                             </td>
                             <td style="white-space: nowrap;">
-                                <button type="button" class="btn btn-sm btn-primary" id="btnGuardar" onclick="guardarDecomiso()" title="Guardar registro">💾</button>
-                                <button type="button" class="btn btn-sm btn-sec" id="btnCancelarEdicion" style="display: none;" onclick="cancelarEdicion()" title="Cancelar edición">✖️</button>
+                                <button type="button" class="btn btn-primary btn-accion" id="btnGuardar" onclick="guardarDecomiso()">Guardar</button>
+                                <button type="button" class="btn btn-sec btn-accion" id="btnCancelarEdicion" style="display: none;" onclick="cancelarEdicion()">Cancelar</button>
                             </td>
                         </tr>
                     </thead>
                     <tbody id="tbodyRegistros">
-                        <tr><td colspan="7" style="text-align:center;">Cargando registros...</td></tr>
+                        <tr><td colspan="7" style="text-align:center; padding: 18px;">Cargando registros...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -348,7 +383,7 @@
         function renderizarRegistros(lista) {
             const tbody = document.getElementById('tbodyRegistros');
             if (!lista.length) {
-                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#6b7280;">No hay decomisos cargados para este rango de fechas.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#6b7280; padding: 18px;">No hay decomisos cargados para este rango de fechas.</td></tr>';
                 return;
             }
             tbody.innerHTML = lista.map(r => `
@@ -359,9 +394,9 @@
                     <td>${r.motivo}</td>
                     <td class="num">${formatearNum(r.peso, 2)}</td>
                     <td>${r.responsable || '-'}</td>
-                    <td>
-                        <button type="button" class="btn btn-sm btn-edit" onclick='editarRegistro(${JSON.stringify(r)})'>✏️</button>
-                        <button type="button" class="btn btn-sm btn-danger" onclick="eliminarRegistro(${r.id})">🗑️</button>
+                    <td style="white-space: nowrap;">
+                        <button type="button" class="btn btn-edit btn-accion" onclick='editarRegistro(${JSON.stringify(r)})'>Editar</button>
+                        <button type="button" class="btn btn-danger btn-accion" onclick="eliminarRegistro(${r.id})">Eliminar</button>
                     </td>
                 </tr>
             `).join('');
@@ -469,7 +504,7 @@
             document.getElementById('peso').value = reg.peso;
             document.getElementById('responsable').value = reg.responsable || '';
             document.getElementById('tituloForm').innerText = `Editando Registro #${reg.id}`;
-            document.getElementById('btnGuardar').innerText = '✅';
+            document.getElementById('btnGuardar').innerText = 'Actualizar';
             document.getElementById('btnCancelarEdicion').style.display = 'inline-flex';
             actualizarInfoFecha();
             document.getElementById('codigo').focus();
@@ -481,7 +516,7 @@
             document.getElementById('motivo').value = '';
             document.getElementById('peso').value = '';
             document.getElementById('tituloForm').innerText = 'Registro Diario de Decomiso';
-            document.getElementById('btnGuardar').innerText = '💾';
+            document.getElementById('btnGuardar').innerText = 'Guardar';
             document.getElementById('btnCancelarEdicion').style.display = 'none';
         }
 
@@ -511,7 +546,7 @@
             const textoOriginal = btn ? btn.innerHTML : '';
             if (btn) {
                 btn.disabled = true;
-                btn.innerHTML = '⏳ Generando PDF...';
+                btn.innerHTML = 'Generando PDF...';
             }
 
             try {
