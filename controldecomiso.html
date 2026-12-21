@@ -26,7 +26,7 @@
         </div>
         <div class="campo">
             <label for="filtroSemana">Semana</label>
-            <input type="number" id="filtroSemana" min="1" max="53" style="width: 95px;" onchange="cargarTodo()">
+            <input type="number" id="filtroSemana" min="0" max="53" style="width: 95px;" onchange="cargarTodo()">
         </div>
         <div class="campo">
             <label for="filtroSector">Filtrar Listado por Sector</label>
@@ -160,6 +160,14 @@
                 headers['X-Usuario'] = nombreUsuarioHeader;
             }
             return headers;
+        }
+
+        function obtenerFechaHoyStr() {
+            const ahora = new Date();
+            const y = ahora.getFullYear();
+            const m = String(ahora.getMonth() + 1).padStart(2, '0');
+            const d = String(ahora.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
         }
 
         function obtenerSemanaExcel(fechaStr) {
@@ -341,7 +349,9 @@
             document.getElementById('kpiPorcentaje').innerText = `${formatearNum(data.porcentaje_total, 2)} %`;
 
             const tbody = document.getElementById('tbodyResumen');
-            let html = (data.filas || []).map(f => {
+            const filas = Array.isArray(data.filas) ? data.filas : [];
+
+            let html = filas.map(f => {
                 let pctHtml = '-';
                 if (f.porcentaje !== null && f.porcentaje !== undefined) {
                     const cls = f.porcentaje > 1.0 ? 'badge-pct-alto' : 'badge-pct-ok';
@@ -460,7 +470,7 @@
             const semana = document.getElementById('filtroSemana').value;
             const sector = document.getElementById('filtroSector')?.value || 'TODOS';
 
-            if (!semana) {
+            if (semana === '' || isNaN(Number(semana))) {
                 alert('Seleccioná una semana válida antes de generar el PDF.');
                 return;
             }
@@ -510,7 +520,7 @@
         }
 
         document.addEventListener('DOMContentLoaded', async () => {
-            const hoy = new Date().toISOString().slice(0, 10);
+            const hoy = obtenerFechaHoyStr();
             document.getElementById('fecha').value = hoy;
             const infoHoy = obtenerSemanaExcel(hoy);
             document.getElementById('filtroAnio').value = infoHoy.anio;
