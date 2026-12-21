@@ -18,15 +18,15 @@
         </div>
     </div>
 
-    <!-- Barra de filtros semanales -->
+    <!-- Barra de filtros por rango de fechas -->
     <div class="filtros-card">
         <div class="campo">
-            <label for="filtroAnio">Año</label>
-            <input type="number" id="filtroAnio" min="2024" max="2035" style="width: 100px;" onchange="cargarTodo()">
+            <label for="filtroDesde">Desde</label>
+            <input type="date" id="filtroDesde" onchange="cargarTodo()">
         </div>
         <div class="campo">
-            <label for="filtroSemana">Semana</label>
-            <input type="number" id="filtroSemana" min="0" max="53" style="width: 95px;" onchange="cargarTodo()">
+            <label for="filtroHasta">Hasta</label>
+            <input type="date" id="filtroHasta" onchange="cargarTodo()">
         </div>
         <div class="campo">
             <label for="filtroSector">Filtrar Listado por Sector</label>
@@ -34,13 +34,13 @@
                 <option value="TODOS">Todos los sectores</option>
             </select>
         </div>
-        <button type="button" class="btn btn-primary" onclick="cargarTodo()">Consultar Semana</button>
+        <button type="button" class="btn btn-primary" onclick="cargarTodo()">Consultar</button>
     </div>
 
     <!-- Tarjetas Resumen -->
     <div class="kpis-grid">
         <div class="kpi-card">
-            <div class="kpi-titulo">Kg Elaborados (Semana <span id="lblSem1">-</span>)</div>
+            <div class="kpi-titulo">Kg Elaborados (<span id="lblRango1">-</span>)</div>
             <div class="kpi-valor" id="kpiElaborados">0,00 kg</div>
         </div>
         <div class="kpi-card kpi-deco">
@@ -121,10 +121,10 @@
             </div>
         </div>
 
-        <!-- COLUMNA DERECHA: CONSOLIDADO SEMANAL POR SECTOR -->
+        <!-- COLUMNA DERECHA: CONSOLIDADO POR SECTOR -->
         <div class="panel">
             <h2>
-                <span>Consolidado Semanal por Sector</span>
+                <span>Consolidado por Sector</span>
                 <small id="lblSubtituloResumen" style="color: #6b7280;"></small>
             </h2>
 
@@ -146,7 +146,7 @@
         </div>
     </div>
 
-   <script>
+    <script>
         const sesionRaw = sessionStorage.getItem('usuario_sesion');
         if (!sesionRaw) {
             window.location.replace('/login');
@@ -175,6 +175,22 @@
             const [y, m, d] = isoStr.slice(0, 10).split('-');
             if (!y || !m || !d) return isoStr;
             return `${d}/${m}/${y}`;
+        }
+
+        function obtenerRangoSemanaActual() {
+            const ahora = new Date();
+            const inicio = new Date(ahora);
+            inicio.setDate(ahora.getDate() - ahora.getDay()); // Domingo
+            const fin = new Date(inicio);
+            fin.setDate(inicio.getDate() + 6); // Sábado
+
+            const fmt = (dt) => {
+                const y = dt.getFullYear();
+                const m = String(dt.getMonth() + 1).padStart(2, '0');
+                const d = String(dt.getDate()).padStart(2, '0');
+                return `${y}-${m}-${d}`;
+            };
+            return { desde: fmt(inicio), hasta: fmt(fin) };
         }
 
         function obtenerSemanaExcel(fechaStr) {
@@ -295,12 +311,15 @@
         }
 
         async function cargarTodo() {
-            const anio = document.getElementById('filtroAnio').value;
-            const semana = document.getElementById('filtroSemana').value;
+            const desde = document.getElementById('filtroDesde').value;
+            const hasta = document.getElementById('filtroHasta').value;
             const sector = document.getElementById('filtroSector').value || 'TODOS';
 
-            document.getElementById('lblSem1').innerText = semana;
-            document.getElementById('lblSubtituloResumen').innerText = `Año ${anio} · Semana ${semana}`;
+            if (!desde || !hasta) return;
+
+            const textoRango = `${formatearFechaCorta(desde)} al ${formatearFechaCorta(hasta)}`;
+            document.getElementById('lblRango1').innerText = textoRango;
+            document.getElementById('lblSubtituloResumen').innerText = textoRango;
 
             try {
                 const opts = {
@@ -309,14 +328,12 @@
                     headers: obtenerHeaders()
                 };
                 const [resList, resRes] = await Promise.all([
-                    fetch(`/api/decomisos?anio=${encodeURIComponent(anio)}&n_semana=${encodeURIComponent(semana)}&sector=${encodeURIComponent(sector)}`, opts),
-                    fetch(`/api/decomisos/resumen?anio=${encodeURIComponent(anio)}&n_semana=${encodeURIComponent(semana)}`, opts)
+                    fetch(`/api/decomisos?fecha_desde=${encodeURIComponent(desde)}&fecha_hasta=${encodeURIComponent(hasta)}&sector=${encodeURIComponent(sector)}`, opts),
+                    fetch(`/api/decomisos/resumen?fecha_desde=${encodeURIComponent(desde)}&fecha_hasta=${encodeURIComponent(hasta)}`, opts)
                 ]);
 
                 const registros = resList.ok ? await resList.json() : [];
                 let resumen = {
-                    anio,
-                    n_semana: semana,
                     total_elaborados: 0,
                     total_decomiso: 0,
                     porcentaje_total: 0,
@@ -331,14 +348,14 @@
                 renderizarRegistros(Array.isArray(registros) ? registros : []);
                 renderizarResumen(resumen);
             } catch (err) {
-                console.error('Error al cargar datos semanales:', err);
+                console.error('Error al cargar datos:', err);
             }
         }
 
         function renderizarRegistros(lista) {
             const tbody = document.getElementById('tbodyRegistros');
             if (!lista.length) {
-                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#6b7280;">No hay decomisos cargados para esta semana.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#6b7280;">No hay decomisos cargados para este rango de fechas.</td></tr>';
                 return;
             }
             tbody.innerHTML = lista.map(r => `
@@ -361,11 +378,6 @@
             document.getElementById('kpiElaborados').innerText = `${formatearNum(data.total_elaborados, 2)} kg`;
             document.getElementById('kpiDecomiso').innerText = `${formatearNum(data.total_decomiso, 1)} kg`;
             document.getElementById('kpiPorcentaje').innerText = `${formatearNum(data.porcentaje_total, 2)} %`;
-
-            const lblSub = document.getElementById('lblSubtituloResumen');
-            if (lblSub && data.fecha_desde && data.fecha_hasta) {
-                lblSub.innerText = `Año ${data.anio} · Semana ${data.n_semana} (${formatearFechaCorta(data.fecha_desde)} al ${formatearFechaCorta(data.fecha_hasta)})`;
-            }
 
             const tbody = document.getElementById('tbodyResumen');
             const filas = Array.isArray(data.filas) ? data.filas : [];
@@ -433,8 +445,6 @@
                 return;
             }
 
-            document.getElementById('filtroAnio').value = info.anio;
-            document.getElementById('filtroSemana').value = info.n_semana;
             cancelarEdicion();
             await cargarOpciones();
             await cargarTodo();
@@ -485,12 +495,12 @@
         }
 
         async function descargarPdfInforme() {
-            const anio = document.getElementById('filtroAnio').value;
-            const semana = document.getElementById('filtroSemana').value;
+            const desde = document.getElementById('filtroDesde').value;
+            const hasta = document.getElementById('filtroHasta').value;
             const sector = document.getElementById('filtroSector')?.value || 'TODOS';
 
-            if (semana === '' || isNaN(Number(semana))) {
-                alert('Seleccioná una semana válida antes de generar el PDF.');
+            if (!desde || !hasta) {
+                alert('Seleccioná un rango de fechas válido antes de generar el PDF.');
                 return;
             }
 
@@ -503,8 +513,8 @@
 
             try {
                 const params = new URLSearchParams({
-                    anio: String(anio),
-                    n_semana: String(semana),
+                    fecha_desde: String(desde),
+                    fecha_hasta: String(hasta),
                     sector: String(sector)
                 });
 
@@ -522,7 +532,7 @@
                 const urlBlob = window.URL.createObjectURL(blob);
                 const enlace = document.createElement('a');
                 enlace.href = urlBlob;
-                enlace.download = `Informe_Decomisos_Chocolate_${anio}_Semana_${semana}.pdf`;
+                enlace.download = `Informe_Decomisos_Chocolate_${desde}_al_${hasta}.pdf`;
                 document.body.appendChild(enlace);
                 enlace.click();
                 enlace.remove();
@@ -541,9 +551,10 @@
         document.addEventListener('DOMContentLoaded', async () => {
             const hoy = obtenerFechaHoyStr();
             document.getElementById('fecha').value = hoy;
-            const infoHoy = obtenerSemanaExcel(hoy);
-            document.getElementById('filtroAnio').value = infoHoy.anio;
-            document.getElementById('filtroSemana').value = infoHoy.n_semana;
+
+            const rango = obtenerRangoSemanaActual();
+            document.getElementById('filtroDesde').value = rango.desde;
+            document.getElementById('filtroHasta').value = rango.hasta;
             actualizarInfoFecha();
 
             await cargarOpciones();

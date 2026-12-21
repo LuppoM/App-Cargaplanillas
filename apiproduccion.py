@@ -670,7 +670,7 @@ def login(payload: LoginSchema):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error en login: {str(e)}")
     
-        # --- ENDPOINTS CONTROL DECOMISO ---
+    # --- ENDPOINTS CONTROL DECOMISO ---
 
 
 @app.get("/api/decomisos/sectores")
@@ -684,12 +684,24 @@ def api_decomisos_opciones():
 
 
 @app.get("/api/decomisos/resumen")
-def api_decomisos_resumen(anio: int, n_semana: int):
-    return controldecomisomodelo.obtener_resumen_semanal(anio=anio, n_semana=n_semana)
+def api_decomisos_resumen(
+    fecha_desde: Optional[str] = None,
+    fecha_hasta: Optional[str] = None,
+    anio: Optional[int] = None,
+    n_semana: Optional[int] = None,
+):
+    return controldecomisomodelo.obtener_resumen_semanal(
+        anio=anio,
+        n_semana=n_semana,
+        fecha_desde=fecha_desde,
+        fecha_hasta=fecha_hasta,
+    )
 
 
 @app.get("/api/decomisos")
 def api_listar_decomisos(
+    fecha_desde: Optional[str] = None,
+    fecha_hasta: Optional[str] = None,
     anio: Optional[int] = None,
     n_semana: Optional[int] = None,
     sector: Optional[str] = None,
@@ -698,6 +710,8 @@ def api_listar_decomisos(
         anio=anio,
         n_semana=n_semana,
         sector=sector,
+        fecha_desde=fecha_desde,
+        fecha_hasta=fecha_hasta,
     )
 
 
@@ -726,27 +740,38 @@ def api_eliminar_decomiso(id_decomiso: int):
     if not ok:
         raise HTTPException(status_code=404, detail="Registro no encontrado")
     return {"ok": True}
+
+
 @app.get("/api/decomisos/pdf")
 def api_decomisos_pdf(
-    anio: int,
-    n_semana: int,
+    fecha_desde: Optional[str] = None,
+    fecha_hasta: Optional[str] = None,
+    anio: Optional[int] = None,
+    n_semana: Optional[int] = None,
     sector: Optional[str] = None,
 ):
     resumen = controldecomisomodelo.obtener_resumen_semanal(
         anio=anio,
         n_semana=n_semana,
+        fecha_desde=fecha_desde,
+        fecha_hasta=fecha_hasta,
     )
     registros = controldecomisomodelo.listar_decomisos(
         anio=anio,
         n_semana=n_semana,
         sector=sector,
+        fecha_desde=fecha_desde,
+        fecha_hasta=fecha_hasta,
         limite=1000,
     )
     pdf_buffer = controldecomisopdf.generar_pdf_informe_decomisos(
         resumen=resumen,
         registros=registros,
     )
-    nombre_archivo = f"Informe_Decomisos_Chocolate_{anio}_Semana_{n_semana}.pdf"
+    if fecha_desde and fecha_hasta:
+        nombre_archivo = f"Informe_Decomisos_Chocolate_{fecha_desde}_al_{fecha_hasta}.pdf"
+    else:
+        nombre_archivo = f"Informe_Decomisos_Chocolate_{anio}_Semana_{n_semana}.pdf"
 
     return StreamingResponse(
         pdf_buffer,

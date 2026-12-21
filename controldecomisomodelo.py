@@ -140,6 +140,8 @@ def listar_decomisos(
     anio: Optional[int] = None,
     n_semana: Optional[int] = None,
     sector: Optional[str] = None,
+    fecha_desde: Optional[str] = None,
+    fecha_hasta: Optional[str] = None,
     limite: int = 300,
 ) -> List[Dict[str, Any]]:
     with obtener_conexion() as conn:
@@ -147,13 +149,16 @@ def listar_decomisos(
             condiciones: List[str] = ["LOWER(TRIM(COALESCE(planta, 'Chocolates'))) LIKE %s"]
             params: List[Any] = ["chocolate%"]
 
-            if anio:
-                condiciones.append("anio = %s")
-                params.append(anio)
-
-            if n_semana is not None:
-                condiciones.append("n_semana = %s")
-                params.append(n_semana)
+            if fecha_desde and fecha_hasta:
+                condiciones.append("fecha BETWEEN %s AND %s")
+                params.extend([fecha_desde[:10], fecha_hasta[:10]])
+            else:
+                if anio:
+                    condiciones.append("anio = %s")
+                    params.append(anio)
+                if n_semana is not None:
+                    condiciones.append("n_semana = %s")
+                    params.append(n_semana)
 
             if sector and sector.strip().upper() != "TODOS":
                 condiciones.append("LOWER(TRIM(sector)) = LOWER(TRIM(%s))")
@@ -308,12 +313,23 @@ def eliminar_decomiso(id_decomiso: int) -> bool:
             raise
 
 
-def obtener_resumen_semanal(anio: int, n_semana: int) -> Dict[str, Any]:
+def obtener_resumen_semanal(
+    anio: Optional[int] = None,
+    n_semana: Optional[int] = None,
+    fecha_desde: Optional[str] = None,
+    fecha_hasta: Optional[str] = None,
+) -> Dict[str, Any]:
     """
     Cruza Kg elaborados (public.planillas por rango desde/hasta) vs Kg decomiso (public.decomisos)
     para los sectores de Chocolate en public.sectores.
     """
-    fecha_desde, fecha_hasta = rango_fechas_semana(anio, n_semana)
+    if not (fecha_desde and fecha_hasta):
+        if anio is None or n_semana is None:
+            raise ValueError("Debés indicar fecha_desde/fecha_hasta o anio/n_semana.")
+        fecha_desde, fecha_hasta = rango_fechas_semana(anio, n_semana)
+    else:
+        fecha_desde = fecha_desde[:10]
+        fecha_hasta = fecha_hasta[:10]
 
     with obtener_conexion() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -354,18 +370,17 @@ def obtener_resumen_semanal(anio: int, n_semana: int) -> Dict[str, Any]:
 
                 kg_elaborados_map[destino] += kg_f
 
-            # 2. Kg decomiso desde public.decomisos (usa índice idx_decomisos_anio_semana)
+            # 2. Kg decomiso desde public.decomisos usando rango desde/hasta
             cur.execute(
                 """
                 SELECT TRIM(sector) AS sector,
                        COALESCE(SUM(peso), 0) AS total_peso
                 FROM public.decomisos
-                WHERE anio = %s
-                  AND n_semana = %s
+                WHERE fecha BETWEEN %s AND %s
                   AND LOWER(TRIM(COALESCE(planta, 'Chocolates'))) LIKE %s
                 GROUP BY TRIM(sector);
                 """,
-                (anio, n_semana, "chocolate%"),
+                (fecha_desde, fecha_hasta, "chocolate%"),
             )
             for row in cur.fetchall():
                 peso_f = float(row["total_peso"] or 0)
@@ -402,9 +417,10 @@ def obtener_resumen_semanal(anio: int, n_semana: int) -> Dict[str, Any]:
 
     pct_total = round((total_decomiso / total_elaborados) * 100, 2) if total_elaborados > 0 else 0.0
 
+    info_desde = calcular_datos_fecha(fecha_desde)
     return {
-        "anio": anio,
-        "n_semana": n_semana,
+        "anio": anio if anio is not None else info_desde["anio"],
+        "n_semana": n_semana if n_semana is not None else info_desde["n_semana"],
         "fecha_desde": fecha_desde,
         "fecha_hasta": fecha_hasta,
         "filas": filas_informe,
