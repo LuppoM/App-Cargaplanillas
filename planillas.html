@@ -650,14 +650,14 @@
         // AE2: Efic Real (%) = AD2 / AA2
         const eficRealPct = kgTeorico > 0 ? (kgReales / kgTeorico) * 100 : 0;
 
-        // AG2: Reproceso (%) = SI(F2=0, 0, H2 / (H2 + AD2))
-        const reprocesoPct = (cant > 0 && (repKg + kgReales) > 0)
-            ? (repKg / (repKg + kgReales)) * 100
+        // AG2: Reproceso (%) = H2 / AD2 (igual al Excel)
+        const reprocesoPct = (kgReales > 0)
+            ? (repKg / kgReales) * 100
             : 0;
 
-        // AH2: Decomiso (%) = SI(F2=0, 0, G2 / (G2 + AD2))
-        const decomisoPct = (cant > 0 && (decKg + kgReales) > 0)
-            ? (decKg / (decKg + kgReales)) * 100
+        // AH2: Decomiso (%) = G2 / AD2 (igual al Excel)
+        const decomisoPct = (kgReales > 0)
+            ? (decKg / kgReales) * 100
             : 0;
 
         // Unidades equivalentes (UXB * F2) para DesvíoPeso y Consumo Flex
@@ -670,17 +670,17 @@
             ? (pesoProm - pesoTeorico) * unidadesEquiv
             : 0;
 
-        // AI2: DesvíoPeso (%) = SI(J2="N/D", 0, AC2 / (AC2 + AD2))
-        const desvioPesoPct = (pesoProm > 0 && (desvioPesoKg + kgReales) !== 0)
-            ? (desvioPesoKg / (desvioPesoKg + kgReales)) * 100
+        // AI2: DesvíoPeso (%) = AC2 / AD2 (igual al Excel)
+        const desvioPesoPct = (pesoProm > 0 && kgReales > 0)
+            ? (desvioPesoKg / kgReales) * 100
             : 0;
 
         // AF2: Consumo Flex (kg) = FlexUnid(kg) * UXB * F2
         const consumoFlexibleKg = flexUnidKg * unidadesEquiv;
 
-        // AJ2: Scrap (%) = SI(I2="", 0, I2 / (AF2 + I2))
-        const scrapPct = (scrKg > 0 && (consumoFlexibleKg + scrKg) > 0)
-            ? (scrKg / (consumoFlexibleKg + scrKg)) * 100
+        // AJ2: Scrap (%) = I2 / AF2 (igual al Excel)
+        const scrapPct = (scrKg > 0 && consumoFlexibleKg > 0)
+            ? (scrKg / consumoFlexibleKg) * 100
             : 0;
 
         // AL2: Incidencia (%) = AK2 / (E2 * 60)
