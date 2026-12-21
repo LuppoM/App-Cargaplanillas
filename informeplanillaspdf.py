@@ -451,7 +451,7 @@ def _construir_seccion_planta(
     banner_data = [
         [
             Paragraph(
-                f"INFORME EJECUTIVO DE PRODUCCIÓN — {nombre_planta.upper()} ({_fecha_a_dmy(fecha_desde)} al {_fecha_a_dmy(fecha_hasta)})",
+                f"INFORME  DE PRODUCCIÓN — {nombre_planta.upper()} ({_fecha_a_dmy(fecha_desde)} al {_fecha_a_dmy(fecha_hasta)})",
                 st_titulo,
             )
         ],
