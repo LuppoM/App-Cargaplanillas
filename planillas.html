@@ -770,6 +770,9 @@
         const centroTrabajo = document.getElementById('centro_trabajo')?.value.trim() || '';
         const teorico = obtenerTeoricoValido(codigo, centroTrabajo);
 
+        // Si hay un ID en el campo oculto, estamos EDITANDO un registro que ya está en KG
+        const esEdicion = Boolean(document.getElementById('planilla-id')?.value);
+
         const tiposDetencion = [
             'produccion', 'refrigerio', 'mecanico', 'electrico',
             'calidad', 'programacion', 'limpieza', 'abastecimiento',
@@ -791,7 +794,7 @@
             teorico,
             dotacionTeoricaItem: document.getElementById('dotacion_teorica')?.value,
             dotacionRealItem: document.getElementById('dotacion_real')?.value,
-            yaEsKg: false
+            yaEsKg: esEdicion
         });
 
         const elEfic = document.getElementById('kpi_efic_real');
@@ -1206,9 +1209,13 @@
             }
         });
 
-        // Convierte las unidades/cajas ingresadas a KG para guardar siempre en KG en PostgreSQL
         const valorInput = parseFloat(document.getElementById('kg_cajas_reales').value) || 0;
-        const kgRealesParaGuardar = calcularKgRealesDesdeInput(valorInput, teoricoExacto);
+        const esEdicion = Boolean(idEdit);
+
+        // Si es edición, el valor ya está en KG; si es carga nueva, se convierte desde unidades/cajas a KG
+        const kgRealesParaGuardar = esEdicion
+            ? valorInput
+            : calcularKgRealesDesdeInput(valorInput, teoricoExacto);
 
         const payload = {
             fecha: dmyAIso(document.getElementById('fecha').value),
@@ -1227,7 +1234,6 @@
             detenciones: detenciones
         };
 
-        const esEdicion = Boolean(idEdit);
         const url = esEdicion ? `/api/planillas/${idEdit}` : '/api/planillas';
         const metodo = esEdicion ? 'PUT' : 'POST';
 
