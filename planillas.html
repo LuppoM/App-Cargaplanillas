@@ -545,8 +545,8 @@
             return;
         }
 
-        const uxb = parseFloat(teorico.uxb) || 1;
-        const pesoTeorico = parseFloat(teorico.peso) || 1;
+        const uxb = parseFloat(teorico.uxb) || 0;
+        const pesoTeorico = parseFloat(teorico.peso) || 0;
 
         if (uxb === 1 && pesoTeorico === 1) {
             if (labelCant) labelCant.textContent = 'Producción Real (Declarar en KG)';
@@ -581,8 +581,8 @@
         const cantidad = parseFloat(valorIngresado) || 0;
         if (!teorico) return cantidad;
 
-        const uxb = parseFloat(teorico.uxb) || 1;
-        const pesoTeorico = parseFloat(teorico.peso) || 1;
+        const uxb = parseFloat(teorico.uxb) || 0;
+        const pesoTeorico = parseFloat(teorico.peso) || 0;
 
         if (uxb === 1 && pesoTeorico === 1) {
             return cantidad;
@@ -678,7 +678,7 @@
         // AL2: Incidencia (%) = AK2 / (E2 * 60)
         const incidenciaPct = hsTrab > 0 ? (minDet / (hsTrab * 60)) * 100 : 0;
 
-        // AU2: Rendimiento (%) = AE2 + AG2 + AH2 + AL2 (sin sumar Scrap%, exacto al Excel)
+        // AU2: Rendimiento (%) = AE2 + AG2 + AH2 + AL2 (exacto al Excel)
         const rendimientoPct = hsTrab > 0
             ? (eficRealPct + reprocesoPct + decomisoPct + incidenciaPct)
             : 0;
