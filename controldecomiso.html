@@ -146,7 +146,7 @@
         </div>
     </div>
 
-    <script>
+   <script>
         const sesionRaw = sessionStorage.getItem('usuario_sesion');
         if (!sesionRaw) {
             window.location.replace('/login');
@@ -168,6 +168,13 @@
             const m = String(ahora.getMonth() + 1).padStart(2, '0');
             const d = String(ahora.getDate()).padStart(2, '0');
             return `${y}-${m}-${d}`;
+        }
+
+        function formatearFechaCorta(isoStr) {
+            if (!isoStr || typeof isoStr !== 'string') return '';
+            const [y, m, d] = isoStr.slice(0, 10).split('-');
+            if (!y || !m || !d) return isoStr;
+            return `${d}/${m}/${y}`;
         }
 
         function obtenerSemanaExcel(fechaStr) {
@@ -307,12 +314,19 @@
                 ]);
 
                 const registros = resList.ok ? await resList.json() : [];
-                const resumen = resRes.ok ? await resRes.json() : {
+                let resumen = {
+                    anio,
+                    n_semana: semana,
                     total_elaborados: 0,
                     total_decomiso: 0,
                     porcentaje_total: 0,
                     filas: []
                 };
+                if (resRes.ok) {
+                    resumen = await resRes.json();
+                } else {
+                    console.error('Error en /api/decomisos/resumen:', resRes.status, await resRes.text());
+                }
 
                 renderizarRegistros(Array.isArray(registros) ? registros : []);
                 renderizarResumen(resumen);
@@ -347,6 +361,11 @@
             document.getElementById('kpiElaborados').innerText = `${formatearNum(data.total_elaborados, 2)} kg`;
             document.getElementById('kpiDecomiso').innerText = `${formatearNum(data.total_decomiso, 1)} kg`;
             document.getElementById('kpiPorcentaje').innerText = `${formatearNum(data.porcentaje_total, 2)} %`;
+
+            const lblSub = document.getElementById('lblSubtituloResumen');
+            if (lblSub && data.fecha_desde && data.fecha_hasta) {
+                lblSub.innerText = `Año ${data.anio} · Semana ${data.n_semana} (${formatearFechaCorta(data.fecha_desde)} al ${formatearFechaCorta(data.fecha_hasta)})`;
+            }
 
             const tbody = document.getElementById('tbodyResumen');
             const filas = Array.isArray(data.filas) ? data.filas : [];

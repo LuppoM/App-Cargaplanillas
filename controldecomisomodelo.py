@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import unicodedata
-from datetime import datetime
-from typing import Any, Dict, List, Optional
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional, Tuple
 from psycopg2.extras import RealDictCursor
 from conexion import obtener_conexion
 
@@ -18,14 +18,6 @@ MOTIVOS_SUGERIDOS = [
     "Viruta deco",
     "Bañadora",
 ]
-
-# Equivalente exacto en PostgreSQL a int(dt.strftime("%U")) de Python:
-# Domingo = inicio de semana. Si el año empieza en domingo -> Semana 1; si no, se atrasa 1.
-# Se castea fecha::date porque en public.planillas es VARCHAR.
-EXPR_SEMANA_PLANILLAS_SQL = (
-    "((EXTRACT(DOY FROM fecha::date)::int - 1 "
-    "- EXTRACT(DOW FROM fecha::date)::int + 7) / 7)"
-)
 
 
 def _normalizar_texto(texto: str) -> str:
@@ -50,6 +42,23 @@ def calcular_datos_fecha(fecha_str: str) -> Dict[str, int]:
         "anio": dt.year,
         "mes": dt.month,
     }
+
+
+def rango_fechas_semana(anio: int, n_semana: int) -> Tuple[str, str]:
+    """
+    Devuelve (fecha_desde, fecha_hasta) en formato 'YYYY-MM-DD'
+    para el esquema de semana %U (domingo a sábado).
+    """
+    ene_1 = datetime(anio, 1, 1)
+    if ene_1.weekday() == 6:
+        primer_domingo = ene_1
+    else:
+        dias_hasta_domingo = (6 - ene_1.weekday()) % 7
+        primer_domingo = ene_1 + timedelta(days=dias_hasta_domingo)
+
+    inicio = primer_domingo + timedelta(weeks=n_semana - 1)
+    fin = inicio + timedelta(days=6)
+    return inicio.strftime("%Y-%m-%d"), fin.strftime("%Y-%m-%d")
 
 
 def _consultar_sectores_chocolate(cur) -> List[str]:
@@ -301,9 +310,11 @@ def eliminar_decomiso(id_decomiso: int) -> bool:
 
 def obtener_resumen_semanal(anio: int, n_semana: int) -> Dict[str, Any]:
     """
-    Cruza Kg elaborados (public.planillas) vs Kg decomiso (public.decomisos)
+    Cruza Kg elaborados (public.planillas por rango desde/hasta) vs Kg decomiso (public.decomisos)
     para los sectores de Chocolate en public.sectores.
     """
+    fecha_desde, fecha_hasta = rango_fechas_semana(anio, n_semana)
+
     with obtener_conexion() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             sectores_choco = _consultar_sectores_chocolate(cur)
@@ -312,20 +323,19 @@ def obtener_resumen_semanal(anio: int, n_semana: int) -> Dict[str, Any]:
             kg_elaborados_map: Dict[str, float] = {s: 0.0 for s in sectores_choco}
             kg_decomiso_map: Dict[str, float] = {s: 0.0 for s in sectores_choco}
 
-            # 1. Kg elaborados desde public.planillas (fecha es VARCHAR -> castear fecha::date)
+            # 1. Kg elaborados desde public.planillas usando rango desde/hasta
             cur.execute(
-                f"""
+                """
                 SELECT TRIM(centro_trabajo) AS linea,
                        COALESCE(SUM(kg_cajas_reales), 0) AS total_kg
                 FROM public.planillas
                 WHERE fecha IS NOT NULL
                   AND TRIM(fecha) <> ''
-                  AND EXTRACT(YEAR FROM fecha::date)::int = %s
-                  AND {EXPR_SEMANA_PLANILLAS_SQL} = %s
+                  AND fecha::date BETWEEN %s AND %s
                   AND LOWER(TRIM(COALESCE(planta, ''))) LIKE %s
                 GROUP BY TRIM(centro_trabajo);
                 """,
-                (anio, n_semana, "chocolate%"),
+                (fecha_desde, fecha_hasta, "chocolate%"),
             )
             for row in cur.fetchall():
                 kg_f = float(row["total_kg"] or 0)
@@ -395,6 +405,8 @@ def obtener_resumen_semanal(anio: int, n_semana: int) -> Dict[str, Any]:
     return {
         "anio": anio,
         "n_semana": n_semana,
+        "fecha_desde": fecha_desde,
+        "fecha_hasta": fecha_hasta,
         "filas": filas_informe,
         "total_elaborados": total_elaborados,
         "total_decomiso": total_decomiso,
