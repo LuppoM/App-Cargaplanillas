@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Carga de Planillas - Producción</title>
-    <link rel="stylesheet" href="/static/planillasvista.css?v=1.4">
+    <link rel="stylesheet" href="/static/planillasvista.css?v=1.5">
     <link rel="icon" type="image/x-icon" href="/static/icono.ico">
 
     <script src="/static/seguridad.js"></script>
@@ -1014,6 +1014,7 @@
         document.getElementById('turno').value = turnoActual;
         document.getElementById('centro_trabajo').value = sectorActual;
 
+        document.getElementById('codigo').value = '';
         document.getElementById('descripcion_producto').value = '';
         document.getElementById('dotacion_teorica').value = 0;
         document.getElementById('dotacion_real').value = '';
@@ -1034,6 +1035,7 @@
             if (elObs) elObs.value = '';
         });
 
+        document.getElementById('modal-titulo').innerText = `Nueva Planilla (${plantaActual.toUpperCase()})`;
         actualizarEtiquetaUnidadDeclaracion(null);
         calcularKPIsEnTiempoReal();
         calcularIncidenciaDetenciones();
@@ -1041,8 +1043,13 @@
         const bodyScroll = document.querySelector('.modal-body-scroll');
         if (bodyScroll) bodyScroll.scrollTop = 0;
 
-        const inputCodigo = document.getElementById('codigo');
-        if (inputCodigo) inputCodigo.focus();
+        setTimeout(() => {
+            const inputCodigo = document.getElementById('codigo');
+            if (inputCodigo) {
+                inputCodigo.focus();
+                inputCodigo.select();
+            }
+        }, 50);
     }
 
     async function modificarPlanilla(id) {
@@ -1212,7 +1219,6 @@
         const valorInput = parseFloat(document.getElementById('kg_cajas_reales').value) || 0;
         const esEdicion = Boolean(idEdit);
 
-        // Si es edición, el valor ya está en KG; si es carga nueva, se convierte desde unidades/cajas a KG
         const kgRealesParaGuardar = esEdicion
             ? valorInput
             : calcularKgRealesDesdeInput(valorInput, teoricoExacto);
@@ -1246,11 +1252,7 @@
 
             if (res.ok) {
                 await cargarPlanillas();
-                if (esEdicion) {
-                    cerrarFormulario();
-                } else {
-                    limpiarCamposParaCargaContinua();
-                }
+                limpiarCamposParaCargaContinua();
             } else {
                 const detalle = await res.text();
                 console.error("Respuesta del servidor:", res.status, detalle);
