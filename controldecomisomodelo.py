@@ -46,7 +46,7 @@ def calcular_datos_fecha(fecha_str: str) -> Dict[str, int]:
 
 def rango_fechas_semana(anio: int, n_semana: int) -> Tuple[str, str]:
     """
-    Devuelve (fecha_desde, fecha_hasta) en formato 'YYYY-MM-DD'
+    Devuelve (fecha_desde, fecha_hasta) en formato 'DD/MM/YYYY'
     para el esquema de semana %U (domingo a sábado).
     """
     ene_1 = datetime(anio, 1, 1)
@@ -58,7 +58,7 @@ def rango_fechas_semana(anio: int, n_semana: int) -> Tuple[str, str]:
 
     inicio = primer_domingo + timedelta(weeks=n_semana - 1)
     fin = inicio + timedelta(days=6)
-    return inicio.strftime("%Y-%m-%d"), fin.strftime("%Y-%m-%d")
+    return inicio.strftime("%d/%m/%Y"), fin.strftime("%d/%m/%Y")
 
 
 def _consultar_sectores_chocolate(cur) -> List[str]:
