@@ -170,7 +170,7 @@ def listar_decomisos(
             cur.execute(
                 f"""
                 SELECT id,
-                       TO_CHAR(fecha, 'YYYY-MM-DD') AS fecha,
+                       TO_CHAR(fecha, 'dd-MM-yyyy') AS fecha,
                        COALESCE(codigo, '') AS codigo,
                        COALESCE(motivo, '') AS motivo,
                        COALESCE(sector, '') AS sector,
