@@ -46,7 +46,7 @@ def calcular_datos_fecha(fecha_str: str) -> Dict[str, int]:
 
 def rango_fechas_semana(anio: int, n_semana: int) -> Tuple[str, str]:
     """
-    Devuelve (fecha_desde, fecha_hasta) en formato 'DD/MM/YYYY'
+    Devuelve (fecha_desde, fecha_hasta) en formato 'YYYY-MM-DD'
     para el esquema de semana %U (domingo a sábado).
     """
     ene_1 = datetime(anio, 1, 1)
@@ -58,7 +58,7 @@ def rango_fechas_semana(anio: int, n_semana: int) -> Tuple[str, str]:
 
     inicio = primer_domingo + timedelta(weeks=n_semana - 1)
     fin = inicio + timedelta(days=6)
-    return inicio.strftime("%d/%m/%Y"), fin.strftime("%d/%m/%Y")
+    return inicio.strftime("%Y-%m-%d"), fin.strftime("%Y-%m-%d")
 
 
 def _consultar_sectores_chocolate(cur) -> List[str]:
@@ -347,7 +347,13 @@ def obtener_resumen_semanal(
                 FROM public.planillas
                 WHERE fecha IS NOT NULL
                   AND TRIM(fecha) <> ''
-                  AND fecha::date BETWEEN %s AND %s
+                  AND (
+                      CASE
+                          WHEN TRIM(fecha) LIKE '__/__/____' THEN TO_DATE(TRIM(fecha), 'DD/MM/YYYY')
+                          WHEN TRIM(fecha) LIKE '____-__-__' THEN TO_DATE(TRIM(fecha), 'YYYY-MM-DD')
+                          ELSE NULL
+                      END
+                  ) BETWEEN TO_DATE(%s, 'YYYY-MM-DD') AND TO_DATE(%s, 'YYYY-MM-DD')
                   AND LOWER(TRIM(COALESCE(planta, ''))) LIKE %s
                 GROUP BY TRIM(centro_trabajo);
                 """,
