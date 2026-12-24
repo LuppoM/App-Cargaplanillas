@@ -444,8 +444,18 @@
         if (btnMod && !btnMod.getAttribute('onclick')) {
             btnMod.addEventListener('click', modificarSeleccionada);
         }
-    });
 
+        // Evitar guardar el formulario con la tecla Enter
+        const formPlanilla = document.getElementById('form-planilla');
+        if (formPlanilla) {
+            formPlanilla.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.type !== 'submit') {
+                    e.preventDefault();
+                }
+            });
+        }
+    });
+    
     function cambiarSolapa(planta, btnElement) {
         plantaActual = planta;
         paginaActual = 0;
