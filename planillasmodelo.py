@@ -228,7 +228,59 @@ def actualizar_planilla(planilla_id: int, datos: dict):
         except Exception:
             conn.rollback()
             raise
+def obtener_planillas_consolidado(fecha_desde: str, fecha_hasta: str, planta=None):
+    """
+    Trae todos los registros en el rango de fechas (sin límite de 100),
+    incluyendo el detalle de detenciones desde 'planillas_detenciones'.
+    """
+    with obtener_conexion() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            condiciones = []
+            params = []
 
+            if planta:
+                condiciones.append("LOWER(TRIM(p.planta)) = LOWER(TRIM(%s))")
+                params.append(planta)
+
+            where_sql = f"WHERE {' AND '.join(condiciones)}" if condiciones else ""
+
+            sql = f"""
+                SELECT
+                    p.*,
+                    COALESCE(
+                        (
+                            SELECT json_agg(
+                                json_build_object(
+                                    'taller', d.taller,
+                                    'descripcion', d.descripcion,
+                                    'horas', d.horas
+                                ) ORDER BY d.id ASC
+                            )
+                            FROM planillas_detenciones d
+                            WHERE d.planilla_id = p.id
+                        ),
+                        '[]'::json
+                    ) AS detenciones
+                FROM planillas p
+                {where_sql}
+                ORDER BY p.fecha ASC, p.id ASC;
+            """
+            cur.execute(sql, tuple(params))
+            registros = cur.fetchall()
+
+            # Filtrar por rango de fechas en Python para soportar tanto YYYY-MM-DD como DD/MM/YYYY
+            def _norm(f):
+                s = str(f or "").strip()[:10]
+                if "/" in s:
+                    partes = s.split("/")
+                    if len(partes) == 3 and len(partes[2]) == 4:
+                        return f"{partes[2]}-{partes[1].zfill(2)}-{partes[0].zfill(2)}"
+                return s
+
+            return [
+                r for r in registros
+                if fecha_desde <= _norm(r.get("fecha")) <= fecha_hasta
+            ]
 
 def eliminar_planilla(planilla_id: int):
     with obtener_conexion() as conn:

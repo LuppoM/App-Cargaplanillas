@@ -20,6 +20,7 @@ from pydantic import BaseModel
 import usuariosmodelo
 from abmusuariosmodelo import abmusuariosmodelo
 import cantidadentanques
+import pandas as pd
 import controldecomisomodelo
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 import controldecomisopdf
@@ -375,7 +376,73 @@ def listar_planillas(
         return {"ok": True, "datos": registros}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al consultar planillas: {str(e)}")
+    
+@app.get("/api/planillas/consolidado-excel")
+def generar_consolidado_excel_planillas(
+    fecha_desde: str,
+    fecha_hasta: str,
+    planta: Optional[str] = None,
+):
+    try:
+        f_desde = _normalizar_fecha_iso(fecha_desde)
+        f_hasta = _normalizar_fecha_iso(fecha_hasta)
 
+        # Traer registros de AMBAS plantas (o filtrar si se pasa 'planta')
+        filtrados = planillasmodelo.obtener_planillas_consolidado(
+            fecha_desde=f_desde,
+            fecha_hasta=f_hasta,
+            planta=planta if planta and planta.lower().strip() in ("chocolate", "golosinas") else None
+        )
+
+        if not filtrados:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No hay registros de planillas entre {f_desde} y {f_hasta}."
+            )
+
+        # Preparar filas para el Excel consolidado
+        filas = []
+        for r in filtrados:
+            fila = dict(r)
+            detenciones = fila.pop("detenciones", None)
+
+            # Si vienen detenciones como lista de dicts, las resumimos en texto
+            if isinstance(detenciones, list) and detenciones:
+                resumen_det = " | ".join(
+                    f"{d.get('taller', '')}: {round((float(d.get('horas') or 0)) * 60)} min"
+                    + (f" ({d.get('descripcion')})" if d.get("descripcion") else "")
+                    for d in detenciones
+                )
+                fila["detalle_detenciones"] = resumen_det
+            else:
+                fila["detalle_detenciones"] = ""
+
+            filas.append(fila)
+
+        df = pd.DataFrame(filas)
+
+        excel_buffer = io.BytesIO()
+        with pd.ExcelWriter(excel_buffer, engine="openpyxl") as writer:
+            df.to_excel(writer, index=False, sheet_name="Consolidado")
+
+        excel_buffer.seek(0)
+        nombre_archivo = f"Consolidado_Planillas_{f_desde}_a_{f_hasta}.xlsx"
+
+        return StreamingResponse(
+            excel_buffer,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": f'attachment; filename="{nombre_archivo}"'
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error al generar consolidado Excel: {str(e)}"
+        )
+    
 @app.get("/api/planillas/pdf")
 def generar_pdf_planillas(
     fecha_desde: str,
