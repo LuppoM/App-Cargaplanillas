@@ -21,6 +21,7 @@ import usuariosmodelo
 from abmusuariosmodelo import abmusuariosmodelo
 import cantidadentanques
 import pandas as pd
+import io
 import controldecomisomodelo
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 import controldecomisopdf
