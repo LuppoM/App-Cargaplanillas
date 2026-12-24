@@ -305,11 +305,11 @@
         </div>
     </div>
 
-    <!-- Modal Selector de Rango de Fechas para Informe PDF -->
+    <!-- Modal Selector de Rango de Fechas para Informe PDF y Consolidado Excel -->
     <div id="modal-pdf-planillas" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:9999; align-items:center; justify-content:center;">
-        <div style="background:#fff; border-radius:10px; width:92%; max-width:380px; padding:22px; box-shadow:0 12px 28px rgba(0,0,0,0.25);">
+        <div style="background:#fff; border-radius:10px; width:94%; max-width:480px; padding:22px; box-shadow:0 12px 28px rgba(0,0,0,0.25);">
             <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:10px; margin-bottom:14px;">
-                <h3 id="titulo-modal-pdf" style="margin:0; color:#0f172a; font-size:1.05rem;">Generar Informe PDF</h3>
+                <h3 id="titulo-modal-pdf" style="margin:0; color:#0f172a; font-size:1.05rem;">Generar Informe</h3>
                 <button type="button" onclick="cerrarModalPdfPlanillas()" style="background:none; border:none; font-size:1.3rem; cursor:pointer; color:#64748b;">&times;</button>
             </div>
 
@@ -331,8 +331,9 @@
 
             <p id="info-dias-pdf" style="margin:0 0 16px; font-size:0.82rem; color:#0369a1; font-weight:600;"></p>
 
-            <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid #e2e8f0; padding-top:12px;">
+            <div style="display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; border-top:1px solid #e2e8f0; padding-top:12px;">
                 <button type="button" onclick="cerrarModalPdfPlanillas()" style="padding:8px 14px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; border-radius:6px; cursor:pointer;">Cancelar</button>
+                <button type="button" id="btnConsolidadoExcel" onclick="descargarConsolidadoExcel()" style="padding:8px 16px; border:none; background:#16a34a; color:#fff; font-weight:600; border-radius:6px; cursor:pointer;">📊 Generar Consolidado</button>
                 <button type="button" id="btnDescargarPdfPlanillas" onclick="descargarPdfPlanillas()" style="padding:8px 16px; border:none; background:#ea580c; color:#fff; font-weight:600; border-radius:6px; cursor:pointer;">📄 Descargar PDF</button>
             </div>
         </div>
@@ -455,7 +456,7 @@
             });
         }
     });
-    
+
     function cambiarSolapa(planta, btnElement) {
         plantaActual = planta;
         paginaActual = 0;
@@ -1371,7 +1372,7 @@
         calcularKPIsEnTiempoReal();
     }
 
-    // --- FUNCIONES INFORME PDF POR RANGO DE FECHAS ---
+    // --- FUNCIONES INFORME PDF Y CONSOLIDADO EXCEL POR RANGO DE FECHAS ---
     function abrirModalPdfPlanillas() {
         const hoy = hoyLocalIso();
         const filtroFecha = document.getElementById('filtro-fecha')?.value;
@@ -1473,6 +1474,55 @@
         } catch (err) {
             console.error('Error al descargar informe de planillas:', err);
             alert(`No se pudo generar el informe:\n${err.message}`);
+        } finally {
+            btn.disabled = false;
+            btn.innerText = txtOrig;
+        }
+    }
+
+    async function descargarConsolidadoExcel() {
+        const fechaDesde = document.getElementById('pdfFechaDesde').value;
+        const fechaHasta = document.getElementById('pdfFechaHasta').value;
+
+        if (!fechaDesde || !fechaHasta) {
+            alert('Seleccioná ambas fechas (Desde y Hasta).');
+            return;
+        }
+        if (fechaDesde > fechaHasta) {
+            alert('La fecha "Desde" no puede ser mayor que la fecha "Hasta".');
+            return;
+        }
+
+        const btn = document.getElementById('btnConsolidadoExcel');
+        const txtOrig = btn.innerText;
+        btn.disabled = true;
+        btn.innerText = 'Generando...';
+
+        try {
+            const params = new URLSearchParams({
+                fecha_desde: fechaDesde,
+                fecha_hasta: fechaHasta
+            });
+
+            const resp = await fetch(`/api/planillas/consolidado-excel?${params.toString()}`);
+            if (!resp.ok) {
+                const detalle = await resp.text();
+                throw new Error(`HTTP ${resp.status} - ${detalle}`);
+            }
+
+            const blob = await resp.blob();
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Consolidado_Planillas_${fechaDesde}_a_${fechaHasta}.xlsx`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+            cerrarModalPdfPlanillas();
+        } catch (err) {
+            console.error('Error al descargar consolidado Excel:', err);
+            alert(`No se pudo generar el consolidado:\n${err.message}`);
         } finally {
             btn.disabled = false;
             btn.innerText = txtOrig;
