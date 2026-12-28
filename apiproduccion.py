@@ -426,6 +426,7 @@ def generar_consolidado_excel_planillas(
                 "CODIGO": r.get("codigo", ""),
                 "Dot Teórica": r.get("dotacion_teorica", 0),
                 "Horas Trabajadas": r.get("horas_trabajadas", 0),
+                "Cantidad Declarada": r.get("cantdeclarada", 0),
                 "Kg/cajas Reales": r.get("kg_cajas_reales", 0),
                 "Decomiso (kg)": r.get("decomiso_kg", 0),
                 "Reproceso (kg)": r.get("reproceso_kg", 0),
@@ -495,6 +496,7 @@ def generar_consolidado_excel_planillas(
             status_code=500,
             detail=f"Error al generar consolidado Excel: {str(e)}"
         )
+        
     
 @app.get("/api/planillas/pdf")
 def generar_pdf_planillas(
