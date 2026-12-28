@@ -578,21 +578,14 @@
         const labelCant = document.getElementById('label_unidad_declaracion') || document.querySelector('label[for="cantdeclarada"]');
         const inputPeso = document.getElementById('peso_promedio_unid_kg');
 
-        if (!teorico) {
-            if (labelCant) labelCant.textContent = 'Cantidad Declarada';
-            return;
-        }
+        if (labelCant) labelCant.textContent = 'Cantidad Declarada';
 
-        const uxb = aNumero(teorico.uxb);
-        const pesoTeorico = aNumero(teorico.peso);
-
-        if (uxb === 1 && pesoTeorico === 1) {
-            if (labelCant) labelCant.textContent = 'Cantidad Declarada (KG)';
-            if (inputPeso) inputPeso.value = 0;
-        } else if (uxb === 1) {
-            if (labelCant) labelCant.textContent = `Cantidad Declarada (UNID — ${pesoTeorico} kg/u)`;
-        } else {
-            if (labelCant) labelCant.textContent = `Cantidad Declarada (CAJAS — ${uxb} × ${pesoTeorico} kg)`;
+        if (teorico) {
+            const uxb = aNumero(teorico.uxb);
+            const pesoTeorico = aNumero(teorico.peso);
+            if (uxb === 1 && pesoTeorico === 1 && inputPeso) {
+                inputPeso.value = 0;
+            }
         }
     }
 
@@ -741,9 +734,13 @@
                                  aNumero(item.detencion_rrhh) +
                                  aNumero(item.detencion_suministro);
 
+        const cantDecl = aNumero(item.cantdeclarada);
+        const kgGuardado = aNumero(item.kg_cajas_reales);
+        const usarCantDecl = cantDecl > 0;
+
         const m = calcularMetricasBase({
             horasTrabajadas: item.horas_trabajadas,
-            cantidadIngresada: item.kg_cajas_reales,
+            cantidadIngresada: usarCantDecl ? cantDecl : kgGuardado,
             pesoPromUnid: item.peso_promedio_unid_kg,
             decomisoKg: item.decomiso_kg,
             reprocesoKg: item.reproceso_kg,
@@ -752,7 +749,7 @@
             teorico,
             dotacionTeoricaItem: item.dotacion_teorica,
             dotacionRealItem: item.dotacion_real,
-            yaEsKg: true
+            yaEsKg: !usarCantDecl
         });
 
         return {
