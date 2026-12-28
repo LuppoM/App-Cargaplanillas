@@ -422,6 +422,10 @@ def generar_consolidado_excel_planillas(
 
         df = pd.DataFrame(filas)
 
+        # Quitar zona horaria (timezone) de columnas datetime para compatibilidad con Excel
+        for col in df.select_dtypes(include=["datetimetz"]).columns:
+            df[col] = df[col].dt.tz_localize(None)
+
         excel_buffer = io.BytesIO()
         with pd.ExcelWriter(excel_buffer, engine="openpyxl") as writer:
             df.to_excel(writer, index=False, sheet_name="Consolidado")
