@@ -400,6 +400,20 @@ def generar_consolidado_excel_planillas(
                 detail=f"No hay registros de planillas entre {f_desde} y {f_hasta}."
             )
 
+        mapa_taller_a_numero = {
+            "mecanico": 1, "mecánico": 1,
+            "electrico": 2, "eléctrico": 2,
+            "produccion": 3, "producción": 3, "refrigerio": 3,
+            "programacion": 4, "programación": 4,
+            "calidad": 5,
+            "limpieza": 6,
+            "abastecimiento": 7,
+            "desarrollo": 8,
+            "suministro": 9,
+            "alistamiento": 10,
+            "rrhh": 11, "rr hh": 11,
+        }
+
         filas_registros = []
         filas_detenciones = []
 
@@ -438,10 +452,12 @@ def generar_consolidado_excel_planillas(
             detenciones = r.get("detenciones") or []
             if isinstance(detenciones, list):
                 for d in detenciones:
+                    taller_raw = str(d.get("taller", "")).strip()
+                    taller_num = mapa_taller_a_numero.get(taller_raw.lower(), taller_raw)
                     filas_detenciones.append({
                         "N° de registro": r.get("id"),
                         "Centro de trabajo": r.get("centro_trabajo", ""),
-                        "taller": d.get("taller", ""),
+                        "taller": taller_num,
                         "Descripción detención": d.get("descripcion", ""),
                     })
 
@@ -489,17 +505,12 @@ def generar_pdf_planillas(
         f_desde = _normalizar_fecha_iso(fecha_desde)
         f_hasta = _normalizar_fecha_iso(fecha_hasta)
 
-        # Traer registros de AMBAS plantas (Chocolate y Golosinas), incluyendo SE y PT
-        registros_totales = []
-        for p_nom in ("chocolate", "golosinas"):
-            res_p = planillasmodelo.obtener_planillas(p_nom)
-            lista_p = res_p.get("datos", []) if isinstance(res_p, dict) else (res_p or [])
-            registros_totales.extend(lista_p)
-
-        filtrados = [
-            r for r in registros_totales
-            if isinstance(r, dict) and f_desde <= _normalizar_fecha_iso(r.get("fecha")) <= f_hasta
-        ]
+        # Traer registros de AMBAS plantas (Chocolate y Golosinas), con sus detenciones y observaciones
+        filtrados = planillasmodelo.obtener_planillas_consolidado(
+            fecha_desde=f_desde,
+            fecha_hasta=f_hasta,
+            planta=planta if planta and planta.lower().strip() in ("chocolate", "golosinas") else None,
+        )
 
         res_teoricos = []
         if "obtener_teoricos" in globals() and callable(globals()["obtener_teoricos"]):
