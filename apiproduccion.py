@@ -377,7 +377,6 @@ def listar_planillas(
         return {"ok": True, "datos": registros}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al consultar planillas: {str(e)}")
-    
 @app.get("/api/planillas/consolidado-excel")
 def generar_consolidado_excel_planillas(
     fecha_desde: str,
@@ -401,36 +400,66 @@ def generar_consolidado_excel_planillas(
                 detail=f"No hay registros de planillas entre {f_desde} y {f_hasta}."
             )
 
-        # Preparar filas para el Excel consolidado
-        filas = []
+        filas_registros = []
+        filas_detenciones = []
+
         for r in filtrados:
-            fila = dict(r)
-            detenciones = fila.pop("detenciones", None)
+            # --- HOJA 1: Registros ---
+            filas_registros.append({
+                "N° Registro": r.get("id"),
+                "Centro de Trabajo": r.get("centro_trabajo", ""),
+                "CODIGO": r.get("codigo", ""),
+                "Dot Teórica": r.get("dotacion_teorica", 0),
+                "Horas Trabajadas": r.get("horas_trabajadas", 0),
+                "Kg/cajas Reales": r.get("kg_cajas_reales", 0),
+                "Decomiso (kg)": r.get("decomiso_kg", 0),
+                "Reproceso (kg)": r.get("reproceso_kg", 0),
+                "Scrap Flex (kg)": r.get("scrap_flex_kg", 0),
+                "Peso Promedio Unid(kg)": r.get("peso_promedio_unid_kg", 0),
+                "Producción": r.get("detencion_produccion", 0),
+                "Refrigerio": r.get("detencion_refrigerio", 0),
+                "Mecánico": r.get("detencion_mecanico", 0),
+                "Eléctrico": r.get("detencion_electrico", 0),
+                "Calidad": r.get("detencion_calidad", 0),
+                "Programación": r.get("detencion_programacion", 0),
+                "Limpieza": r.get("detencion_limpieza", 0),
+                "Abastecimiento": r.get("detencion_abastecimiento", 0),
+                "Desarrollo": r.get("detencion_desarrollo", 0),
+                "Alistamiento": r.get("detencion_alistamiento", 0),
+                "RR HH": r.get("detencion_rrhh", 0),
+                "Suministro": r.get("detencion_suministro", 0),
+                "DotaciónReal": r.get("dotacion_real", 0),
+                "Turno": r.get("turno", ""),
+                "fecha": r.get("fecha", ""),
+                "Planta": r.get("planta", ""),
+            })
 
-            # Si vienen detenciones como lista de dicts, las resumimos en texto
-            if isinstance(detenciones, list) and detenciones:
-                resumen_det = " | ".join(
-                    f"{d.get('taller', '')}: {round((float(d.get('horas') or 0)) * 60)} min"
-                    + (f" ({d.get('descripcion')})" if d.get("descripcion") else "")
-                    for d in detenciones
-                )
-                fila["detalle_detenciones"] = resumen_det
-            else:
-                fila["detalle_detenciones"] = ""
+            # --- HOJA 2: Detenciones ---
+            detenciones = r.get("detenciones") or []
+            if isinstance(detenciones, list):
+                for d in detenciones:
+                    filas_detenciones.append({
+                        "N° de registro": r.get("id"),
+                        "Centro de trabajo": r.get("centro_trabajo", ""),
+                        "taller": d.get("taller", ""),
+                        "Descripción detención": d.get("descripcion", ""),
+                    })
 
-            filas.append(fila)
+        df_registros = pd.DataFrame(filas_registros)
+        df_detenciones = pd.DataFrame(
+            filas_detenciones,
+            columns=["N° de registro", "Centro de trabajo", "taller", "Descripción detención"]
+        )
 
-        df = pd.DataFrame(filas)
-
-
-
-        # Quitar zona horaria (timezone) de columnas datetime para compatibilidad con Excel
-        for col in df.select_dtypes(include=["datetimetz"]).columns:
-            df[col] = df[col].dt.tz_localize(None)
+        # Quitar zona horaria (timezone) de cualquier columna datetime
+        for df in (df_registros, df_detenciones):
+            for col in df.select_dtypes(include=["datetimetz"]).columns:
+                df[col] = df[col].dt.tz_localize(None)
 
         excel_buffer = io.BytesIO()
         with pd.ExcelWriter(excel_buffer, engine="openpyxl") as writer:
-            df.to_excel(writer, index=False, sheet_name="Consolidado")
+            df_registros.to_excel(writer, index=False, sheet_name="Registros")
+            df_detenciones.to_excel(writer, index=False, sheet_name="Detenciones")
 
         excel_buffer.seek(0)
         nombre_archivo = f"Consolidado_Planillas_{f_desde}_a_{f_hasta}.xlsx"
