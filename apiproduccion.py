@@ -107,6 +107,7 @@ class PlanillaSchema(BaseModel):
     dotacion_teorica: float = 0.0
     horas_trabajadas: float = 0.0
     kg_cajas_reales: float = 0.0
+    cantdeclarada: Optional[float] = None
     peso_promedio_unid_kg: float = 0.0
     dotacion_real: float = 0.0
     decomiso_kg: float = 0.0
