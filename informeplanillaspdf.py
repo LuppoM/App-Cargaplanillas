@@ -160,22 +160,18 @@ def _cargar_teoricos_respaldo() -> List[Dict[str, Any]]:
 def _cargar_registros_ambas_plantas(fecha_desde: str, fecha_hasta: str) -> List[Dict[str, Any]]:
     f_desde = _fecha_a_iso(fecha_desde)
     f_hasta = _fecha_a_iso(fecha_hasta)
-    todos: List[Dict[str, Any]] = []
     try:
         import planillasmodelo  # type: ignore
 
-        for p_nom in ("chocolate", "golosinas"):
-            try:
-                res = planillasmodelo.obtener_planillas(p_nom, limit=10000)
-            except TypeError:
-                res = planillasmodelo.obtener_planillas(p_nom)
-            lista = res.get("datos", []) if isinstance(res, dict) else (res or [])
-            for r in lista:
-                if isinstance(r, dict) and f_desde <= _fecha_a_iso(r.get("fecha")) <= f_hasta:
-                    todos.append(r)
+        if hasattr(planillasmodelo, "obtener_planillas_consolidado"):
+            return planillasmodelo.obtener_planillas_consolidado(
+                fecha_desde=f_desde,
+                fecha_hasta=f_hasta,
+                planta=None,
+            ) or []
     except Exception:
         pass
-    return todos
+    return []
 
 
 def _buscar_teorico(
@@ -758,12 +754,13 @@ def generar_pdf_informe_planillas(
             if combinados:
                 por_id: Dict[Any, Dict[str, Any]] = {}
                 sin_id: List[Dict[str, Any]] = []
-                for r in (registros or []) + combinados:
+                for r in combinados + (registros or []):
                     if not isinstance(r, dict):
                         continue
                     rid = r.get("id")
                     if rid is not None:
-                        por_id[rid] = r
+                        if rid not in por_id or r.get("detenciones"):
+                            por_id[rid] = r
                     else:
                         sin_id.append(r)
                 registros = list(por_id.values()) + sin_id
