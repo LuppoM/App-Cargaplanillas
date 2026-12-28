@@ -288,7 +288,7 @@
                 <table style="width:100%; border-collapse:collapse; font-size:0.9rem;">
                     <thead>
                         <tr style="background:#f1f5f9; text-align:left; color:#334155;">
-                            <th style="padding:8px; border-bottom:1px solid #cbd5e1;">Taller / Motivo</th>
+                            <th style="padding:8px; border-bottom:1px solid #cbd5e1;">Taller</th>
                             <th style="padding:8px; border-bottom:1px solid #cbd5e1;">Minutos</th>
                             <th style="padding:8px; border-bottom:1px solid #cbd5e1;">Horas</th>
                             <th style="padding:8px; border-bottom:1px solid #cbd5e1;">Observación</th>
@@ -1322,14 +1322,53 @@
                 return;
             }
 
+            const mapNombreANumeroTaller = {
+                'mecanico': '1', 'mecánico': '1',
+                'electrico': '2', 'eléctrico': '2',
+                'produccion': '3', 'producción': '3', 'refrigerio': '3',
+                'programacion': '4', 'programación': '4',
+                'calidad': '5',
+                'limpieza': '6',
+                'abastecimiento': '7',
+                'desarrollo': '8',
+                'suministro': '9',
+                'alistamiento': '10',
+                'rrhh': '11', 'rr hh': '11'
+            };
+
+            const mapNumeroANombreTaller = {
+                '1': 'Mecánico',
+                '2': 'Eléctrico',
+                '3': 'Producción',
+                '4': 'Programación',
+                '5': 'Calidad',
+                '6': 'Limpieza',
+                '7': 'Abastecimiento',
+                '8': 'Desarrollo',
+                '9': 'Suministro',
+                '10': 'Alistamiento',
+                '11': 'RRHH'
+            };
+
             let totalMin = 0;
             tbody.innerHTML = detenciones.map(d => {
                 const hs = parseFloat(d.horas) || 0;
                 const min = Math.round(hs * 60);
                 totalMin += min;
+
+                const rawTaller = String(d.taller || '').trim();
+                const keyTaller = rawTaller.toLowerCase();
+                let tallerTexto = rawTaller;
+
+                if (mapNumeroANombreTaller[rawTaller]) {
+                    tallerTexto = `${mapNumeroANombreTaller[rawTaller]} (${rawTaller})`;
+                } else if (mapNombreANumeroTaller[keyTaller]) {
+                    tallerTexto = `${rawTaller} (${mapNombreANumeroTaller[keyTaller]})`;
+                }
+
                 return `
                     <tr>
-                        <td style="padding:8px; border-bottom:1px solid #e2e8f0;"><strong>${d.taller}</strong></td>
+                        <td style="padding:8px; border-bottom:1px solid #e2e8f0;"><strong>${tallerTexto}</strong></td>
                         <td style="padding:8px; border-bottom:1px solid #e2e8f0;">${min} min</td>
                         <td style="padding:8px; border-bottom:1px solid #e2e8f0;">${hs.toFixed(2)} hs</td>
                         <td style="padding:8px; border-bottom:1px solid #e2e8f0;">${d.descripcion || '-'}</td>
