@@ -93,38 +93,40 @@ async def guardian_permisos(request: Request, call_next):
 
     return await call_next(request)
 
+# --- SCHEMA PLANILLAS (verificá tener cantdeclarada en tu PlanillaSchema) ---
 class DetencionItemSchema(BaseModel):
     taller: str
     descripcion: Optional[str] = ""
-    horas: float = 0.0
+    horas: float = 0
+
 
 class PlanillaSchema(BaseModel):
-    fecha: date
+    fecha: str
     planta: str
     centro_trabajo: str
     codigo: str
     turno: str
-    dotacion_teorica: float = 0.0
-    horas_trabajadas: float = 0.0
-    kg_cajas_reales: float = 0.0
-    cantdeclarada: Optional[float] = None
-    peso_promedio_unid_kg: float = 0.0
-    dotacion_real: float = 0.0
-    decomiso_kg: float = 0.0
-    reproceso_kg: float = 0.0
-    scrap_flex_kg: float = 0.0
-    detencion_produccion: float = 0.0
-    detencion_refrigerio: float = 0.0
-    detencion_mecanico: float = 0.0
-    detencion_electrico: float = 0.0
-    detencion_calidad: float = 0.0
-    detencion_programacion: float = 0.0
-    detencion_limpieza: float = 0.0
-    detencion_abastecimiento: float = 0.0
-    detencion_desarrollo: float = 0.0
-    detencion_alistamiento: float = 0.0
-    detencion_rrhh: float = 0.0
-    detencion_suministro: float = 0.0
+    dotacion_teorica: Optional[float] = 0
+    horas_trabajadas: float
+    cantdeclarada: Optional[float] = 0
+    kg_cajas_reales: Optional[float] = 0
+    peso_promedio_unid_kg: Optional[float] = 0
+    dotacion_real: Optional[float] = 0
+    decomiso_kg: Optional[float] = 0
+    reproceso_kg: Optional[float] = 0
+    scrap_flex_kg: Optional[float] = 0
+    detencion_produccion: Optional[float] = 0
+    detencion_refrigerio: Optional[float] = 0
+    detencion_mecanico: Optional[float] = 0
+    detencion_electrico: Optional[float] = 0
+    detencion_calidad: Optional[float] = 0
+    detencion_programacion: Optional[float] = 0
+    detencion_limpieza: Optional[float] = 0
+    detencion_abastecimiento: Optional[float] = 0
+    detencion_desarrollo: Optional[float] = 0
+    detencion_alistamiento: Optional[float] = 0
+    detencion_rrhh: Optional[float] = 0
+    detencion_suministro: Optional[float] = 0
     detenciones: Optional[List[DetencionItemSchema]] = []
 class TanqueDetalleSchema(BaseModel):
     tanque: str
@@ -358,7 +360,6 @@ def _normalizar_fecha_iso(valor) -> str:
     return s
 
 
-# --- ENDPOINTS PLANILLAS ---
 @app.get("/api/planillas")
 def listar_planillas(
     planta: Optional[str] = None,
@@ -378,6 +379,8 @@ def listar_planillas(
         return {"ok": True, "datos": registros}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al consultar planillas: {str(e)}")
+
+
 @app.get("/api/planillas/consolidado-excel")
 def generar_consolidado_excel_planillas(
     fecha_desde: str,
@@ -496,8 +499,8 @@ def generar_consolidado_excel_planillas(
             status_code=500,
             detail=f"Error al generar consolidado Excel: {str(e)}"
         )
-        
-    
+
+
 @app.get("/api/planillas/pdf")
 def generar_pdf_planillas(
     fecha_desde: str,
@@ -543,6 +546,7 @@ def generar_pdf_planillas(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al generar informe de planillas: {str(e)}")
 
+
 @app.get("/api/planillas/{planilla_id}")
 def obtener_planilla(planilla_id: int):
     registro = planillasmodelo.obtener_planilla_por_id(planilla_id)
@@ -554,7 +558,8 @@ def obtener_planilla(planilla_id: int):
 @app.post("/api/planillas")
 def crear_planilla(payload: PlanillaSchema):
     try:
-        datos_dict = payload.model_dump() if hasattr(payload, 'model_dump') else payload.dict()
+        datos_dict = payload.model_dump() if hasattr(payload, "model_dump") else payload.dict()
+        datos_dict["cantdeclarada"] = float(datos_dict.get("cantdeclarada") or 0)
         nuevo_id = planillasmodelo.insertar_planilla(datos_dict)
         return {"ok": True, "id": nuevo_id, "mensaje": "Planilla registrada correctamente"}
     except Exception as e:
@@ -566,9 +571,10 @@ def modificar_planilla(planilla_id: int, payload: PlanillaSchema):
     registro = planillasmodelo.obtener_planilla_por_id(planilla_id)
     if not registro:
         raise HTTPException(status_code=404, detail="El registro a actualizar no existe")
-    
+
     try:
-        datos_dict = payload.model_dump() if hasattr(payload, 'model_dump') else payload.dict()
+        datos_dict = payload.model_dump() if hasattr(payload, "model_dump") else payload.dict()
+        datos_dict["cantdeclarada"] = float(datos_dict.get("cantdeclarada") or 0)
         planillasmodelo.actualizar_planilla(planilla_id, datos_dict)
         return {"ok": True, "mensaje": "Planilla actualizada correctamente"}
     except Exception as e:
@@ -580,13 +586,12 @@ def borrar_planilla(planilla_id: int):
     registro = planillasmodelo.obtener_planilla_por_id(planilla_id)
     if not registro:
         raise HTTPException(status_code=404, detail="El registro a eliminar no existe")
-    
+
     try:
         planillasmodelo.eliminar_planilla(planilla_id)
         return {"ok": True, "mensaje": "Planilla eliminada correctamente"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al borrar la planilla: {str(e)}")
-    
    # --- ENDPOINTS NIVELES TANQUE ---
 
 

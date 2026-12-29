@@ -132,7 +132,7 @@
                     <div class="form-grid">
                         <div class="form-group">
                             <label id="label_unidad_declaracion" for="cantdeclarada">Cantidad Declarada</label>
-                            <input type="number" step="0.01" id="cantdeclarada" name="cantdeclarada" placeholder="Ej: 184" required oninput="calcularKPIsEnTiempoReal()">
+                            <input type="number" step="0.01" id="cantdeclarada" name="cantdeclarada" placeholder="Ej: 184" required oninput="onInputCantDeclarada()">
                         </div>
                         <div class="form-group">
                             <label for="kg_cajas_reales">Kg Reales (Auto)</label>
@@ -353,7 +353,7 @@
     let paginaActual = 0;
     const LIMITE_PAGINA = 100;
     let timerBusqueda = null;
-    let editandoConKgFallback = false;
+    let kgGuardadoFallback = null;
 
     function aNumero(val) {
         if (val === null || val === undefined || val === '') return 0;
@@ -405,6 +405,11 @@
         return s;
     }
 
+    function onInputCantDeclarada() {
+        kgGuardadoFallback = null;
+        calcularKPIsEnTiempoReal();
+    }
+
     document.addEventListener('DOMContentLoaded', async () => {
         await cargarBaseDatosAuxiliares();
         await cargarPlanillas();
@@ -441,8 +446,12 @@
             elHoras.addEventListener('change', () => calcularIncidenciaDetenciones(true));
         }
 
+        const elCantDecl = document.getElementById('cantdeclarada');
+        if (elCantDecl) {
+            elCantDecl.addEventListener('change', onInputCantDeclarada);
+        }
+
         const camposProduccion = [
-            'cantdeclarada',
             'peso_promedio_unid_kg',
             'decomiso_kg',
             'reproceso_kg',
@@ -787,11 +796,12 @@
             totalMinDetencion += aNumero(document.getElementById(`detencion_${tipo}`)?.value);
         });
 
-        const cantDeclaradaVal = document.getElementById('cantdeclarada')?.value;
+        const cantDeclaradaNum = aNumero(document.getElementById('cantdeclarada')?.value);
+        const usarFallbackKg = (cantDeclaradaNum === 0 && kgGuardadoFallback !== null);
 
         const m = calcularMetricasBase({
             horasTrabajadas: document.getElementById('horas_trabajadas')?.value,
-            cantidadIngresada: cantDeclaradaVal,
+            cantidadIngresada: usarFallbackKg ? kgGuardadoFallback : cantDeclaradaNum,
             pesoPromUnid: document.getElementById('peso_promedio_unid_kg')?.value,
             decomisoKg: document.getElementById('decomiso_kg')?.value,
             reprocesoKg: document.getElementById('reproceso_kg')?.value,
@@ -800,7 +810,7 @@
             teorico,
             dotacionTeoricaItem: document.getElementById('dotacion_teorica')?.value,
             dotacionRealItem: document.getElementById('dotacion_real')?.value,
-            yaEsKg: editandoConKgFallback
+            yaEsKg: usarFallbackKg
         });
 
         const elKgAuto = document.getElementById('kg_cajas_reales');
@@ -987,7 +997,7 @@
     }
 
     async function abrirFormulario() {
-        editandoConKgFallback = false;
+        kgGuardadoFallback = null;
         document.getElementById('form-planilla').reset();
         document.getElementById('planilla-id').value = '';
         document.getElementById('cantdeclarada').value = '';
@@ -1018,7 +1028,7 @@
     }
 
     function limpiarCamposParaCargaContinua() {
-        editandoConKgFallback = false;
+        kgGuardadoFallback = null;
         const fechaActual = document.getElementById('fecha').value;
         const turnoActual = document.getElementById('turno').value;
         const sectorActual = document.getElementById('centro_trabajo').value;
@@ -1131,19 +1141,16 @@
 
         const elDecl = document.getElementById('cantdeclarada');
         const valDecl = r.cantdeclarada;
-        const valKg = r.kg_cajas_reales;
-        const factor = teoricoActual ? (aNumero(teoricoActual.uxb) * aNumero(teoricoActual.peso)) : 1;
+        const valKg = aNumero(r.kg_cajas_reales);
+        const tieneCantDeclarada =
+            valDecl !== null && valDecl !== undefined && String(valDecl).trim() !== '' && aNumero(valDecl) > 0;
 
-        const tieneCantDeclarada = valDecl !== null && valDecl !== undefined && String(valDecl).trim() !== '' && aNumero(valDecl) > 0;
-        const yaVieneEnKg = tieneCantDeclarada && factor > 1 && (aNumero(valDecl) === aNumero(valKg));
+        // Respeta siempre cantdeclarada (nunca se pisa con kg_cajas_reales)
+        elDecl.value = tieneCantDeclarada ? valDecl : (valDecl ?? 0);
 
-        if (tieneCantDeclarada && !yaVieneEnKg) {
-            editandoConKgFallback = false;
-            elDecl.value = valDecl;
-        } else {
-            editandoConKgFallback = true;
-            elDecl.value = valKg ?? 0;
-        }
+        // Solo para registros históricos guardados sin cantdeclarada: conserva kg_cajas_reales
+        // hasta que el supervisor escriba una nueva Cantidad Declarada
+        kgGuardadoFallback = (!tieneCantDeclarada && valKg > 0) ? valKg : null;
 
         document.getElementById('peso_promedio_unid_kg').value = r.peso_promedio_unid_kg ?? 0;
         document.getElementById('decomiso_kg').value = r.decomiso_kg ?? 0;
@@ -1260,8 +1267,10 @@
 
         const esEdicion = Boolean(idEdit);
         const cantDeclaradaParaGuardar = aNumero(document.getElementById('cantdeclarada').value);
-        const kgRealesParaGuardar = editandoConKgFallback
-            ? Number(cantDeclaradaParaGuardar.toFixed(2))
+        const usarFallbackKg = (esEdicion && cantDeclaradaParaGuardar === 0 && kgGuardadoFallback !== null);
+
+        const kgRealesParaGuardar = usarFallbackKg
+            ? Number(kgGuardadoFallback.toFixed(2))
             : Number(calcularKgRealesDesdeInput(cantDeclaradaParaGuardar, teoricoExacto).toFixed(2));
 
         document.getElementById('kg_cajas_reales').value = kgRealesParaGuardar.toFixed(2);

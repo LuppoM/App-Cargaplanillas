@@ -128,6 +128,7 @@ def _preparar_valores_detenciones(datos: dict):
 
 def insertar_planilla(datos: dict):
     filas_detalle = _preparar_valores_detenciones(datos)
+    datos["cantdeclarada"] = float(datos.get("cantdeclarada") or 0)
 
     with obtener_conexion() as conn:
         try:
@@ -135,7 +136,7 @@ def insertar_planilla(datos: dict):
                 sql_planilla = """
                     INSERT INTO planillas (
                         fecha, planta, centro_trabajo, codigo, turno,
-                        dotacion_teorica, horas_trabajadas, kg_cajas_reales,
+                        dotacion_teorica, horas_trabajadas, cantdeclarada, kg_cajas_reales,
                         peso_promedio_unid_kg, dotacion_real, decomiso_kg,
                         reproceso_kg, scrap_flex_kg,
                         detencion_produccion, detencion_refrigerio, detencion_mecanico,
@@ -144,7 +145,7 @@ def insertar_planilla(datos: dict):
                         detencion_alistamiento, detencion_rrhh, detencion_suministro
                     ) VALUES (
                         %(fecha)s, %(planta)s, %(centro_trabajo)s, %(codigo)s, %(turno)s,
-                        %(dotacion_teorica)s, %(horas_trabajadas)s, %(kg_cajas_reales)s,
+                        %(dotacion_teorica)s, %(horas_trabajadas)s, %(cantdeclarada)s, %(kg_cajas_reales)s,
                         %(peso_promedio_unid_kg)s, %(dotacion_real)s, %(decomiso_kg)s,
                         %(reproceso_kg)s, %(scrap_flex_kg)s,
                         %(detencion_produccion)s, %(detencion_refrigerio)s, %(detencion_mecanico)s,
@@ -175,6 +176,7 @@ def insertar_planilla(datos: dict):
 
 def actualizar_planilla(planilla_id: int, datos: dict):
     filas_detalle = _preparar_valores_detenciones(datos)
+    datos["cantdeclarada"] = float(datos.get("cantdeclarada") or 0)
     datos["id"] = planilla_id
 
     with obtener_conexion() as conn:
@@ -189,6 +191,7 @@ def actualizar_planilla(planilla_id: int, datos: dict):
                         turno = %(turno)s,
                         dotacion_teorica = %(dotacion_teorica)s,
                         horas_trabajadas = %(horas_trabajadas)s,
+                        cantdeclarada = %(cantdeclarada)s,
                         kg_cajas_reales = %(kg_cajas_reales)s,
                         peso_promedio_unid_kg = %(peso_promedio_unid_kg)s,
                         dotacion_real = %(dotacion_real)s,
@@ -228,6 +231,8 @@ def actualizar_planilla(planilla_id: int, datos: dict):
         except Exception:
             conn.rollback()
             raise
+
+
 def obtener_planillas_consolidado(fecha_desde: str, fecha_hasta: str, planta=None):
     """
     Trae todos los registros en el rango de fechas (sin límite de 100),
@@ -281,6 +286,7 @@ def obtener_planillas_consolidado(fecha_desde: str, fecha_hasta: str, planta=Non
                 r for r in registros
                 if fecha_desde <= _norm(r.get("fecha")) <= fecha_hasta
             ]
+
 
 def eliminar_planilla(planilla_id: int):
     with obtener_conexion() as conn:
