@@ -212,6 +212,20 @@
 
         // Cerrar menú al hacer click afuera
         window.addEventListener('click', cerrarDropdowns);
+                // Da tiempo (500 ms) antes de cerrar el desplegable para poder mover el mouse y hacer click
+        document.querySelectorAll('.dropdown').forEach(dd => {
+            let timerCierre;
+            const menu = dd.querySelector('.dropdown-menu');
+            if (!menu) return;
+            dd.addEventListener('mouseenter', () => {
+                clearTimeout(timerCierre);
+                cerrarDropdowns();
+                menu.classList.add('show');
+            });
+            dd.addEventListener('mouseleave', () => {
+                timerCierre = setTimeout(() => menu.classList.remove('show'), 500);
+            });
+        });
 
         // --- FUNCIONES INFORME PDF Y CONSOLIDADO EXCEL POR RANGO DE FECHAS ---
         function hoyLocalIso() {
