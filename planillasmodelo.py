@@ -236,7 +236,8 @@ def actualizar_planilla(planilla_id: int, datos: dict):
 def obtener_planillas_consolidado(fecha_desde: str, fecha_hasta: str, planta=None):
     """
     Trae todos los registros en el rango de fechas (sin límite de 100),
-    incluyendo el detalle de detenciones desde 'planillas_detenciones'.
+    incluyendo el detalle de detenciones desde 'planillas_detenciones'
+    y el campo 'estado' (SE / PT / MP) desde 'teoricos'.
     """
     with obtener_conexion() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -252,6 +253,23 @@ def obtener_planillas_consolidado(fecha_desde: str, fecha_hasta: str, planta=Non
             sql = f"""
                 SELECT
                     p.*,
+                    COALESCE(
+                        (
+                            SELECT t.estado
+                            FROM teoricos t
+                            WHERE LOWER(TRIM(REGEXP_REPLACE(COALESCE(t.codigo, ''), '[,.]00$', '')))
+                                  = LOWER(TRIM(REGEXP_REPLACE(COALESCE(p.codigo, ''), '[,.]00$', '')))
+                              AND NULLIF(TRIM(COALESCE(t.estado, '')), '') IS NOT NULL
+                            ORDER BY
+                                CASE
+                                    WHEN LOWER(TRIM(COALESCE(t.centro_trabajo, ''))) = LOWER(TRIM(COALESCE(p.centro_trabajo, ''))) THEN 0
+                                    ELSE 1
+                                END,
+                                t.id DESC
+                            LIMIT 1
+                        ),
+                        ''
+                    ) AS estado,
                     COALESCE(
                         (
                             SELECT json_agg(
@@ -286,7 +304,6 @@ def obtener_planillas_consolidado(fecha_desde: str, fecha_hasta: str, planta=Non
                 r for r in registros
                 if fecha_desde <= _norm(r.get("fecha")) <= fecha_hasta
             ]
-
 
 def eliminar_planilla(planilla_id: int):
     with obtener_conexion() as conn:

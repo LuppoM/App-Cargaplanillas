@@ -451,6 +451,7 @@ def generar_consolidado_excel_planillas(
                 "Turno": r.get("turno", ""),
                 "fecha": r.get("fecha", ""),
                 "Planta": r.get("planta", ""),
+                "Estado": r.get("estado", ""),
             })
 
             # --- HOJA 2: Detenciones ---
