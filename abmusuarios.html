@@ -7,7 +7,6 @@
 
     <link rel="icon" type="image/x-icon" href="/static/icono.ico">
     <link rel="stylesheet" href="/static/abmusuariosvista.css">
-    <link rel="icon" type="image/x-icon" href="/static/icono.ico">
     <script src="/static/relojespera.js"></script>
     <script src="/static/seguridad.js"></script>
 
@@ -137,8 +136,8 @@
                     </div>
                 </div>
 
-                                <!-- BLOQUE DE MÓDULOS VISIBLES EN EL MENÚ -->
-                                <div class="campo-grupo">
+                <!-- BLOQUE DE MÓDULOS VISIBLES EN EL MENÚ -->
+                <div class="campo-grupo">
                     <label>Botones Visibles en el Menú</label>
                     <div class="permisos-grid">
                         <label class="permiso-item">
@@ -156,6 +155,10 @@
                         <label class="permiso-item">
                             <input type="checkbox" class="chk-modulo" value="controldecomiso" checked>
                             <span>Control Decomiso</span>
+                        </label>
+                        <label class="permiso-item">
+                            <input type="checkbox" class="chk-modulo" value="consolidado">
+                            <span>Consolidado</span>
                         </label>
                         <label class="permiso-item">
                             <input type="checkbox" class="chk-modulo" value="parametros">
@@ -277,6 +280,7 @@
                 { key: 'tanques', label: 'Tanques' },
                 { key: 'planillas', label: 'Planillas' },
                 { key: 'controldecomiso', label: 'Control Decomiso' },
+                { key: 'consolidado', label: 'Consolidado' },
                 { key: 'parametros', label: 'Parámetros' }
             ];
             return catalogo
