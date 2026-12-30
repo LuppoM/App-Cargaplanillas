@@ -48,14 +48,7 @@
             <a href="/planillas" class="nav-btn" data-modulo="planillas">CARGA PLANILLAS</a>
             <a href="/controldecomiso" class="nav-btn" data-modulo="controldecomiso">CONTROL DECOMISO</a>
 
-            <div class="dropdown" data-modulo="planillas">
-                <button type="button" class="nav-btn" onclick="toggleDropdown(event, 'menuConsolidado')">
-                    CONSOLIDADO ▼
-                </button>
-                <div id="menuConsolidado" class="dropdown-menu">
-                    <a href="#" onclick="event.preventDefault(); abrirModalPdfPlanillas()">POR RANGO DE FECHAS</a>
-                </div>
-            </div>
+            <button type="button" class="nav-btn" data-modulo="consolidado" onclick="abrirModalPdfPlanillas()">CONSOLIDADO</button>
 
             <div class="dropdown" data-modulo="parametros">
                 <button type="button" class="nav-btn" onclick="toggleDropdown(event, 'menuParametros')">
