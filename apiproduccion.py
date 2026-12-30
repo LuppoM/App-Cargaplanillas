@@ -427,6 +427,7 @@ def generar_consolidado_excel_planillas(
                 "N° Registro": r.get("id"),
                 "Centro de Trabajo": r.get("centro_trabajo", ""),
                 "CODIGO": r.get("codigo", ""),
+                "Estado": r.get("estado", ""),
                 "Dot Teórica": r.get("dotacion_teorica", 0),
                 "Horas Trabajadas": r.get("horas_trabajadas", 0),
                 "Cantidad Declarada": r.get("cantdeclarada", 0),
@@ -451,7 +452,7 @@ def generar_consolidado_excel_planillas(
                 "Turno": r.get("turno", ""),
                 "fecha": r.get("fecha", ""),
                 "Planta": r.get("planta", ""),
-                "Estado": r.get("estado", ""),
+                
             })
 
             # --- HOJA 2: Detenciones ---
