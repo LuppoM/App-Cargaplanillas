@@ -27,20 +27,6 @@
             pointer-events: none;
             white-space: nowrap;
         }
-        .toast-descarga {
-            display: none;
-            position: fixed;
-            bottom: 22px;
-            right: 22px;
-            background: #0f172a;
-            color: #ffffff;
-            padding: 12px 18px;
-            border-radius: 8px;
-            font-size: 0.9rem;
-            font-weight: 600;
-            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
-            z-index: 10000;
-        }
     </style>
 
     <script>
@@ -67,8 +53,6 @@
                     CONSOLIDADO ▼
                 </button>
                 <div id="menuConsolidado" class="dropdown-menu">
-                    <a href="#" onclick="event.preventDefault(); descargarPdfHoy()">INFORME PDF DEL DÍA</a>
-                    <a href="#" onclick="event.preventDefault(); descargarConsolidadoHoy()">CONSOLIDADO EXCEL DEL DÍA</a>
                     <a href="#" onclick="event.preventDefault(); abrirModalPdfPlanillas()">POR RANGO DE FECHAS</a>
                 </div>
             </div>
@@ -131,8 +115,6 @@
             </div>
         </div>
     </div>
-
-    <div id="toast-descarga" class="toast-descarga"></div>
 
     <script>
         function aplicarVisibilidadMenu(datosUser) {
@@ -231,7 +213,7 @@
         // Cerrar menú al hacer click afuera
         window.addEventListener('click', cerrarDropdowns);
 
-        // --- FUNCIONES INFORME PDF Y CONSOLIDADO EXCEL ---
+        // --- FUNCIONES INFORME PDF Y CONSOLIDADO EXCEL POR RANGO DE FECHAS ---
         function hoyLocalIso() {
             const ahora = new Date();
             const yyyy = ahora.getFullYear();
@@ -240,15 +222,11 @@
             return `${yyyy}-${mm}-${dd}`;
         }
 
-        function mostrarToastDescarga(texto) {
-            const el = document.getElementById('toast-descarga');
-            if (!el) return;
-            if (texto) {
-                el.textContent = texto;
-                el.style.display = 'block';
-            } else {
-                el.style.display = 'none';
-            }
+        function obtenerHeadersSesion() {
+            const sesionActual = JSON.parse(sessionStorage.getItem('usuario_sesion') || 'null') || usuarioActual;
+            return sesionActual && sesionActual.usuario
+                ? { 'X-Usuario': sesionActual.usuario }
+                : {};
         }
 
         function abrirModalPdfPlanillas() {
@@ -307,16 +285,17 @@
             }
         }
 
-        async function ejecutarDescargaArchivo(url, nombreArchivo, btn, mensajeToast) {
+        async function ejecutarDescargaArchivo(url, nombreArchivo, btn) {
             const txtOrig = btn ? btn.innerText : '';
             if (btn) {
                 btn.disabled = true;
                 btn.innerText = 'Generando...';
             }
-            if (mensajeToast) mostrarToastDescarga(mensajeToast);
 
             try {
-                const resp = await fetch(url);
+                const resp = await fetch(url, {
+                    headers: obtenerHeadersSesion()
+                });
                 if (!resp.ok) {
                     const detalle = await resp.text();
                     throw new Error(`HTTP ${resp.status} - ${detalle}`);
@@ -341,32 +320,7 @@
                     btn.disabled = false;
                     btn.innerText = txtOrig;
                 }
-                mostrarToastDescarga('');
             }
-        }
-
-        async function descargarPdfHoy() {
-            cerrarDropdowns();
-            const hoy = hoyLocalIso();
-            const params = new URLSearchParams({ fecha_desde: hoy, fecha_hasta: hoy });
-            await ejecutarDescargaArchivo(
-                `/api/planillas/pdf?${params.toString()}`,
-                `Informe_Planillas_General_${hoy}.pdf`,
-                null,
-                'Generando Informe PDF del día...'
-            );
-        }
-
-        async function descargarConsolidadoHoy() {
-            cerrarDropdowns();
-            const hoy = hoyLocalIso();
-            const params = new URLSearchParams({ fecha_desde: hoy, fecha_hasta: hoy });
-            await ejecutarDescargaArchivo(
-                `/api/planillas/consolidado-excel?${params.toString()}`,
-                `Consolidado_Planillas_${hoy}.xlsx`,
-                null,
-                'Generando Consolidado Excel del día...'
-            );
         }
 
         async function descargarPdfPlanillas() {
@@ -387,8 +341,7 @@
             const ok = await ejecutarDescargaArchivo(
                 `/api/planillas/pdf?${params.toString()}`,
                 `Informe_Planillas_General_${fechaDesde}_a_${fechaHasta}.pdf`,
-                btn,
-                ''
+                btn
             );
             if (ok) cerrarModalPdfPlanillas();
         }
@@ -411,8 +364,7 @@
             const ok = await ejecutarDescargaArchivo(
                 `/api/planillas/consolidado-excel?${params.toString()}`,
                 `Consolidado_Planillas_${fechaDesde}_a_${fechaHasta}.xlsx`,
-                btn,
-                ''
+                btn
             );
             if (ok) cerrarModalPdfPlanillas();
         }
