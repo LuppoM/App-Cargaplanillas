@@ -508,6 +508,7 @@ def generar_pdf_planillas(
     fecha_desde: str,
     fecha_hasta: str,
     planta: Optional[str] = None,
+    tipo_informe: Optional[str] = "auto",
 ):
     try:
         f_desde = _normalizar_fecha_iso(fecha_desde)
@@ -530,14 +531,20 @@ def generar_pdf_planillas(
 
         teoricos = res_teoricos.get("datos", []) if isinstance(res_teoricos, dict) else (res_teoricos or [])
 
+        tipo_resuelto = informeplanillaspdf._resolver_tipo_informe(f_desde, f_hasta, tipo_informe)
+
         pdf_buffer = informeplanillaspdf.generar_pdf_informe_planillas(
             registros=filtrados,
             fecha_desde=f_desde,
             fecha_hasta=f_hasta,
-            planta="Ambas",
+            planta=planta or "Ambas",
             teoricos=teoricos,
+            tipo_informe=tipo_resuelto,
         )
-        nombre_archivo = f"Informe_Planillas_General_{f_desde}_a_{f_hasta}.pdf"
+        etiqueta_arch = tipo_resuelto.capitalize()
+        rango_arch = f_desde if f_desde == f_hasta else f"{f_desde}_a_{f_hasta}"
+        nombre_archivo = f"Informe_Planillas_{etiqueta_arch}_{rango_arch}.pdf"
+
         return StreamingResponse(
             pdf_buffer,
             media_type="application/pdf",
