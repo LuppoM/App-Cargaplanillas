@@ -380,9 +380,14 @@
 
         tiposDetencion.forEach(tipo => {
             const inputMin = document.getElementById(`detencion_${tipo}`);
+            const inputObs = document.getElementById(`obs_detencion_${tipo}`);
             if (inputMin) {
                 inputMin.addEventListener('input', () => calcularIncidenciaDetenciones(true));
                 inputMin.addEventListener('change', () => calcularIncidenciaDetenciones(true));
+            }
+            if (inputObs) {
+                inputObs.addEventListener('input', actualizarValidacionObservacionesDetenciones);
+                inputObs.addEventListener('change', actualizarValidacionObservacionesDetenciones);
             }
         });
 
@@ -1209,18 +1214,45 @@
             { key: 'suministro', taller: 'Suministro' }
         ];
 
+        sincronizarObservacionRefrigerio();
+
         const detenciones = [];
+        const detencionesSinObs = [];
         mapDetenciones.forEach(item => {
+            const inputObs = document.getElementById(`obs_detencion_${item.key}`);
             const min = aNumero(document.getElementById(`detencion_${item.key}`)?.value);
-            const obs = document.getElementById(`obs_detencion_${item.key}`)?.value.trim() || '';
+            let obs = inputObs?.value.trim() || '';
+
+            if (item.key === 'refrigerio' && min > 0 && !obs) {
+                obs = 'Refrigerio';
+                if (inputObs) inputObs.value = obs;
+            }
+
             if (min > 0) {
-                detenciones.push({
-                    taller: item.taller,
-                    descripcion: obs,
-                    horas: Number((min / 60).toFixed(4))
-                });
+                if (!obs) {
+                    detencionesSinObs.push({ taller: item.taller, inputObs });
+                } else {
+                    detenciones.push({
+                        taller: item.taller,
+                        descripcion: obs,
+                        horas: Number((min / 60).toFixed(4))
+                    });
+                }
             }
         });
+
+        actualizarValidacionObservacionesDetenciones();
+
+        if (detencionesSinObs.length > 0) {
+            const nombresFaltantes = detencionesSinObs.map(d => `- ${d.taller}`).join('\n');
+            alert(`Debe completar la observación/causa en todas las detenciones con tiempo cargado:\n${nombresFaltantes}`);
+            const primerInput = detencionesSinObs[0].inputObs;
+            if (primerInput) {
+                primerInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                primerInput.focus();
+            }
+            return;
+        }
 
         const esEdicion = Boolean(idEdit);
         const cantDeclaradaParaGuardar = aNumero(document.getElementById('cantdeclarada').value);
@@ -1386,6 +1418,55 @@
         document.getElementById('modal-detenciones').style.display = 'none';
     }
 
+    function sincronizarObservacionRefrigerio() {
+        const inputMinRef = document.getElementById('detencion_refrigerio');
+        const inputObsRef = document.getElementById('obs_detencion_refrigerio');
+        if (!inputMinRef || !inputObsRef) return;
+
+        const minRef = aNumero(inputMinRef.value);
+        const obsActual = inputObsRef.value.trim();
+
+        if (minRef > 0) {
+            if (!obsActual) {
+                inputObsRef.value = 'Refrigerio';
+            }
+        } else if (normalizarTexto(obsActual) === 'refrigerio') {
+            inputObsRef.value = '';
+        }
+    }
+
+    function actualizarValidacionObservacionesDetenciones() {
+        const tiposDetencion = [
+            'produccion', 'refrigerio', 'mecanico', 'electrico',
+            'calidad', 'programacion', 'limpieza', 'abastecimiento',
+            'desarrollo', 'alistamiento', 'rrhh', 'suministro'
+        ];
+
+        tiposDetencion.forEach(tipo => {
+            const inputMin = document.getElementById(`detencion_${tipo}`);
+            const inputObs = document.getElementById(`obs_detencion_${tipo}`);
+            if (!inputMin || !inputObs) return;
+
+            const min = aNumero(inputMin.value);
+            const sinObs = inputObs.value.trim() === '';
+
+            if (min > 0) {
+                inputObs.required = true;
+                if (sinObs) {
+                    inputObs.style.borderColor = '#dc2626';
+                    inputObs.style.backgroundColor = '#fef2f2';
+                } else {
+                    inputObs.style.borderColor = '';
+                    inputObs.style.backgroundColor = '';
+                }
+            } else {
+                inputObs.required = false;
+                inputObs.style.borderColor = '';
+                inputObs.style.backgroundColor = '';
+            }
+        });
+    }
+
     function calcularIncidenciaDetenciones(recalcularKpis = true) {
         const hsTrab = aNumero(document.getElementById('horas_trabajadas')?.value);
         const totalMinutosTurno = hsTrab * 60;
@@ -1406,6 +1487,9 @@
                 inputPct.value = `${pct.toFixed(2)}%`;
             }
         });
+
+        sincronizarObservacionRefrigerio();
+        actualizarValidacionObservacionesDetenciones();
 
         if (recalcularKpis) {
             calcularKPIsEnTiempoReal();
